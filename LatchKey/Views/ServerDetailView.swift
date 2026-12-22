@@ -16,6 +16,7 @@ struct ServerDetailView: View {
     @State private var isCheckingPorts = false
     @State private var launchError: String?
     @State private var isLaunching = false
+    @State private var launchStatus: String?
 
     private var install: GameInstall { model.gameInstall }
 
@@ -38,7 +39,14 @@ struct ServerDetailView: View {
                 Button {
                     play()
                 } label: {
-                    Label("Play", systemImage: "play.fill")
+                    if isLaunching {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.small)
+                            Text(launchStatus ?? "Working…")
+                        }
+                    } else {
+                        Label("Play", systemImage: "play.fill")
+                    }
                 }
                 .disabled(isLaunching || !install.isValid)
             }
@@ -164,10 +172,17 @@ struct ServerDetailView: View {
         isLaunching = true
         launchError = nil
         Task {
-            defer { isLaunching = false }
+            defer { isLaunching = false; launchStatus = nil }
             do {
+                // Build or rebuild the injectable client copy when it is missing or out of date.
+                if !ClientPatcher.isPrepared(install: install) {
+                    launchStatus = "Preparing client…"
+                    try await ClientPatcher.prepareClient(install: install)
+                }
+
                 // One administrator prompt, only when the hosts entry is not already correct.
                 if !hostsConfigured {
+                    launchStatus = "Updating hosts…"
                     let certificatePath = CertificateImporter.certificateURL(for: server)?
                         .path(percentEncoded: false)
                     try PrivilegedTasks.prepare(
@@ -176,6 +191,8 @@ struct ServerDetailView: View {
                         caCertificatePath: certificatePath
                     )
                 }
+
+                launchStatus = "Launching…"
                 try model.launcher.launch(server: server, install: install)
             } catch {
                 launchError = error.localizedDescription

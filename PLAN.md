@@ -57,17 +57,22 @@ Sources: ForeverCore `doc/ForeverSetup.md`, `doc/NewClientBuild.md`, and the off
   command-line argument table (in the binary, alongside `datadir`/`console`). Writing `LatchKey.wtf`
   and passing `-config LatchKey.wtf` changes only the `portal` line of a 129-line config.
 
-## Open problem: injection is blocked on macOS 27.2.1 (build 26B131)
-The injector dylib is confirmed good: it loads and runs its constructor when inserted into a plain
-arm64 test binary (logs "patch loaded into pid …"). But launching the re-signed `LatchKey Client.app`
-with `DYLD_INSERT_LIBRARIES` set loads **nothing** — `DYLD_PRINT_LIBRARIES` prints zero lines, i.e.
-dyld strips all `DYLD_*` before the process starts. The process is being treated as **restricted** by
-AMFI. This held true both with dyld-permitting entitlements (`allow-dyld-environment-variables`,
-`disable-library-validation`) and with entitlements removed entirely by re-signing ad-hoc. This
-contradicts the PLAN note that injection was "verified on this machine"; the OS likely changed under it.
-Launch/injection is parked until this is understood (candidates to check: launch constraints embedded in
-the original Blizzard bundle that survive re-signing, library-validation, get-task-allow state). The rest
-of the app does not depend on injection and is being built in the meantime.
+## Injection: solved on macOS 27.2.1 (build 26B131)
+Verified working end to end. The copy must be prepared with exactly these steps (see
+`Services/ClientPatcher.swift`); getting any of them wrong makes the injected dylib silently not load:
+1. `cp -R` `World of Warcraft.app` → `LatchKey Client.app`.
+2. **`xattr -cr` the copy.** This is the step that was missing earlier: the copy inherits a
+   `com.apple.provenance` extended attribute that stops `DYLD_INSERT_LIBRARIES` from taking effect.
+3. `codesign --force --deep --sign -` (ad-hoc). `--deep` re-signs the nested `WowVoiceProxy.app` helper
+   and seals `Contents/MacOS/icudt78l.dat` (a data file in the executables folder that a plain bundle
+   sign chokes on). No hardened runtime, no entitlements needed.
+4. Launch by running the inner executable **directly** (`Process`), not via `open`/LaunchServices —
+   launchd sanitizes `DYLD_*`, direct exec propagates it.
+
+With that, the injector loads (`patch loaded into pid …`) and its scan thread runs. A false alarm along
+the way: csops once looked like `CS_RESTRICT` was set, but that was a flag-decode mistake — the process
+is `VALID | KILL | ALLOWED_MACHO | SIGNED`, not restricted. The key store shows "0 anchor copies" at the
+login screen because the client only loads the 12-key store into memory at the connect stage.
 
 ## Out of scope for now
 - `WFB-` join codes from the Windows launcher (its source isn't public).
