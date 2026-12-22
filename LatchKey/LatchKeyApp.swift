@@ -2,16 +2,22 @@
 //  LatchKeyApp.swift
 //  LatchKey
 //
-//  Created by John Westbrook on 12/21/26.
-//
 
 import SwiftUI
 
 @main
 struct LatchKeyApp: App {
+    @State private var model = AppModel()
+
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .environment(model)
+        }
+
+        Settings {
+            SettingsView()
+                .environment(model)
         }
     }
 }
