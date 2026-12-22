@@ -53,7 +53,21 @@ Sources: ForeverCore `doc/ForeverSetup.md`, `doc/NewClientBuild.md`, and the off
 ## Still to verify against a real server
 - The heap store layout on macOS matches Windows/Linux (the patch log prints diagnostics if not).
 - The Mac client uses the System keychain for TLS trust.
-- The Mac client honours `-config <file>`. Fallback: set `portal` in Config.wtf and restore it afterwards.
+- ~~The Mac client honours `-config <file>`.~~ **Verified:** `config` is in the client's own
+  command-line argument table (in the binary, alongside `datadir`/`console`). Writing `LatchKey.wtf`
+  and passing `-config LatchKey.wtf` changes only the `portal` line of a 129-line config.
+
+## Open problem: injection is blocked on macOS 27.2.1 (build 26B131)
+The injector dylib is confirmed good: it loads and runs its constructor when inserted into a plain
+arm64 test binary (logs "patch loaded into pid …"). But launching the re-signed `LatchKey Client.app`
+with `DYLD_INSERT_LIBRARIES` set loads **nothing** — `DYLD_PRINT_LIBRARIES` prints zero lines, i.e.
+dyld strips all `DYLD_*` before the process starts. The process is being treated as **restricted** by
+AMFI. This held true both with dyld-permitting entitlements (`allow-dyld-environment-variables`,
+`disable-library-validation`) and with entitlements removed entirely by re-signing ad-hoc. This
+contradicts the PLAN note that injection was "verified on this machine"; the OS likely changed under it.
+Launch/injection is parked until this is understood (candidates to check: launch constraints embedded in
+the original Blizzard bundle that survive re-signing, library-validation, get-task-allow state). The rest
+of the app does not depend on injection and is being built in the meantime.
 
 ## Out of scope for now
 - `WFB-` join codes from the Windows launcher (its source isn't public).
