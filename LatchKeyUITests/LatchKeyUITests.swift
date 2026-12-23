@@ -2,29 +2,23 @@
 //  LatchKeyUITests.swift
 //  LatchKeyUITests
 //
-//  Created by John Westbrook on 12/21/26.
-//
 
 import Testing
 import XCUIAutomation
 
 @MainActor
 struct LatchKeyUITests {
-    let app = XCUIApplication()
-
-    init() {
-        // UI tests must launch the application that they test.
+    private func launchedApp() -> XCUIApplication {
+        let app = XCUIApplication()
         app.launch()
+        return app
     }
 
-    @Test func example() {
-        // Use APIs like `#expect(...)` to check expected conditions.
-
-        // XCUIAutomation Documentation
-        // https://developer.apple.com/documentation/xcuiautomation
-
-        // Swift Testing Documentation
-        // https://developer.apple.com/documentation/testing
+    @Test("The app launches, shows a window, and stays in the foreground")
+    func launchesWithWindow() {
+        let app = launchedApp()
+        #expect(app.windows.firstMatch.waitForExistence(timeout: 10))
+        // Confirm it is actually running, not crashed on launch.
+        #expect(app.wait(for: .runningForeground, timeout: 10))
     }
-
 }
