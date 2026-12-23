@@ -11,6 +11,7 @@ struct ServerDetailView: View {
 
     let server: Server
     var onEdit: () -> Void
+    var onDelete: () -> Void
 
     @State private var portResults: [PortChecker.Result] = []
     @State private var isCheckingPorts = false
@@ -34,6 +35,10 @@ struct ServerDetailView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button("Edit", systemImage: "pencil", action: onEdit)
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button("Delete", systemImage: "trash", action: onDelete)
+                    .disabled(isLaunching)
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button {

@@ -60,7 +60,10 @@ enum ClientPatcher {
     }
 
     /// Runs a tool and throws with its output if it exits non-zero.
-    private static func run(_ launchPath: String, _ arguments: [String]) throws {
+    ///
+    /// `nonisolated` because `prepareClient` calls it from a detached background task; it touches no
+    /// shared state, so it does not need the main actor (the project's default isolation).
+    nonisolated private static func run(_ launchPath: String, _ arguments: [String]) throws {
         let process = Process()
         process.executableURL = URL(filePath: launchPath)
         process.arguments = arguments
