@@ -50,9 +50,22 @@ Sources: ForeverCore `doc/ForeverSetup.md`, `doc/NewClientBuild.md`, and the off
 - `Views/ContentView.swift`, `ServerDetailView.swift`, `ServerEditorView.swift`, `SettingsView.swift`
 - `Injector/latchkey_patch.c`, built into `LatchKey.app/Contents/Resources/liblatchkey.dylib` by a Run Script phase
 
-## Still to verify against a real server
-- The heap store layout on macOS matches Windows/Linux (the patch log prints diagnostics if not).
-- The Mac client uses the System keychain for TLS trust.
+## Verified against a real server (2026-12-22)
+Full live run against a ForeverCore server at `100.97.37.105` (stock TC key, region group 8, CA
+`Forever Home Root CA` name-constrained to `actual.battle.net`). The patch log shows the whole chain:
+```
+key store found at 0x75c3b58580 (scanned 2614 MB): applying server key
+region group 8 key written at 0x75c3b5869c
+READY
+```
+- **Heap store layout matches Windows/Linux** — the anchor was found and all 12 entries validated.
+- The store appears only at the connect stage (after login): ~2.6 GB scanned before it showed up.
+- **TLS trust must go in the *login* keychain, not the System keychain.** `security add-trusted-cert -d`
+  (System) fails under `osascript` with "no user interaction was possible" — the trust-settings change
+  needs SecurityAgent's own dialog, which only appears for a directly-launched `security` command.
+  `PrivilegedTasks` now trusts the CA in the login keychain by running `security add-trusted-cert`
+  directly (native trust dialog), and checks trust with `security verify-cert`. The hosts edit still
+  uses one `osascript` admin prompt. Both are skipped when already in place, so repeat launches are silent.
 - ~~The Mac client honours `-config <file>`.~~ **Verified:** `config` is in the client's own
   command-line argument table (in the binary, alongside `datadir`/`console`). Writing `LatchKey.wtf`
   and passing `-config LatchKey.wtf` changes only the `portal` line of a 129-line config.

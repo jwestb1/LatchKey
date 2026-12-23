@@ -180,16 +180,19 @@ struct ServerDetailView: View {
                     try await ClientPatcher.prepareClient(install: install)
                 }
 
-                // One administrator prompt, only when the hosts entry is not already correct.
+                // Administrator prompt, only when the hosts entry is not already correct.
                 if !hostsConfigured {
                     launchStatus = "Updating hosts…"
-                    let certificatePath = CertificateImporter.certificateURL(for: server)?
-                        .path(percentEncoded: false)
-                    try PrivilegedTasks.prepare(
-                        address: server.address,
-                        portal: server.portal,
-                        caCertificatePath: certificatePath
-                    )
+                    try PrivilegedTasks.applyHostsEntry(address: server.address, portal: server.portal)
+                }
+
+                // Trust the CA (login keychain, native dialog) only if it is not trusted yet.
+                if let certificateURL = CertificateImporter.certificateURL(for: server) {
+                    let path = certificateURL.path(percentEncoded: false)
+                    if !PrivilegedTasks.isCertificateTrusted(at: path) {
+                        launchStatus = "Trusting certificate…"
+                        try PrivilegedTasks.trustCertificate(at: path)
+                    }
                 }
 
                 launchStatus = "Launching…"

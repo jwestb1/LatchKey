@@ -62,8 +62,10 @@ struct ContentView: View {
 
     private func delete(_ server: Server) {
         // Best-effort: remove the hosts block and untrust the CA before forgetting the server.
-        let certificatePath = CertificateImporter.certificateURL(for: server)?.path(percentEncoded: false)
-        try? PrivilegedTasks.cleanUp(caCertificatePath: certificatePath)
+        if let certificatePath = CertificateImporter.certificateURL(for: server)?.path(percentEncoded: false) {
+            PrivilegedTasks.untrustCertificate(at: certificatePath)
+        }
+        try? PrivilegedTasks.removeHostsEntry()
         model.store.delete(server)
         if model.selectedServerID == server.id {
             model.selectedServerID = model.store.servers.first?.id
