@@ -58,10 +58,12 @@
         "ENABLE_APP_SANDBOX": "NO",
         "ENABLE_HARDENED_RUNTIME": "YES",
         "ENABLE_PREVIEWS": "YES",
+        "ENABLE_RESOURCE_ACCESS_AUDIO_INPUT": "YES",
         "ENABLE_USER_SELECTED_FILES": "readonly",
         "GENERATE_INFOPLIST_FILE": "YES",
         "INFOPLIST_KEY_LSApplicationCategoryType": "public.app-category.utilities",
         "INFOPLIST_KEY_NSHumanReadableCopyright": "",
+        "INFOPLIST_KEY_NSMicrophoneUsageDescription": "World of Warcraft, started by LatchKey, uses your microphone for in-game voice chat.",
         "INFOPLIST_KEY_NSViewGestureRecognizerIsExclusive": "NO",
         "LD_RUNPATH_SEARCH_PATHS": [
           "$(inherited)",
