@@ -10,6 +10,9 @@ import XCUIAutomation
 struct LatchKeyUITests {
     private func launchedApp() -> XCUIApplication {
         let app = XCUIApplication()
+        // Ignore saved window state: if the app last quit with its window closed, macOS would otherwise
+        // relaunch it with no windows and the test would depend on how the app was used before.
+        app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
         app.launch()
         return app
     }

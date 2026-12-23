@@ -24,7 +24,11 @@ final class AppModel {
     /// The server currently shown in the detail pane.
     var selectedServerID: Server.ID?
 
-    init(store: ServerStore = ServerStore()) {
+    /// Pass a store to use a custom file (previews, tests). The default store is created inside the
+    /// initializer, because default arguments run outside the main actor and `ServerStore` is main-actor
+    /// isolated.
+    init(store: ServerStore? = nil) {
+        let store = store ?? ServerStore()
         self.store = store
         if let saved = Self.savedGameFolder {
             gameInstall = GameInstall(gameFolder: saved)
@@ -37,6 +41,73 @@ final class AppModel {
     var selectedServer: Server? {
         guard let selectedServerID else { return nil }
         return store.server(withID: selectedServerID)
+    }
+
+    // MARK: - Adding, editing and deleting servers
+
+    /// Saves a new or edited server, first copying a newly chosen CA certificate into LatchKey's storage.
+    ///
+    /// Shared by the guided Add Server flow and the Edit sheet so both store servers the same way.
+    func saveServer(_ server: Server, certificateURL: URL?, isNew: Bool) throws {
+        var server = server
+        server.name = server.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        server.address = server.address.trimmingCharacters(in: .whitespacesAndNewlines)
+        server.portal = server.portal.trimmingCharacters(in: .whitespacesAndNewlines)
+        server.publicKey = server.normalizedPublicKey
+
+        if let certificateURL {
+            let needsScope = certificateURL.startAccessingSecurityScopedResource()
+            defer { if needsScope { certificateURL.stopAccessingSecurityScopedResource() } }
+            server.certificateFileName = try CertificateImporter.importCertificate(
+                from: certificateURL, forServerID: server.id
+            )
+        }
+
+        if isNew {
+            store.add(server)
+            selectedServerID = server.id
+        } else {
+            store.update(server)
+        }
+    }
+
+    /// Forgets a server and cleans up what LatchKey set up for it, without disturbing other servers.
+    ///
+    /// The hosts entry is shared by every server, so it is only removed when it currently points at the
+    /// server being deleted. Likewise the CA is only untrusted if no other saved server uses the same one.
+    func deleteServer(_ server: Server) {
+        let remaining = store.servers.filter { $0.id != server.id }
+
+        if let certificateURL = CertificateImporter.certificateURL(for: server),
+           !Self.certificate(at: certificateURL, isUsedByAnyOf: remaining) {
+            PrivilegedTasks.untrustCertificate(at: certificateURL.path(percentEncoded: false))
+        }
+
+        if Self.shouldRemoveHostsEntry(deleting: server, remaining: remaining, hosts: PrivilegedTasks.readHostsFile()) {
+            // Best-effort: the user may decline the administrator prompt; the server is still removed.
+            try? PrivilegedTasks.removeHostsEntry()
+        }
+
+        store.delete(server)
+        if selectedServerID == server.id {
+            selectedServerID = store.servers.first?.id
+        }
+    }
+
+    /// Whether deleting `server` should clear LatchKey's hosts block: only when the block maps this
+    /// server and no remaining server relies on the very same mapping.
+    static func shouldRemoveHostsEntry(deleting server: Server, remaining: [Server], hosts: String) -> Bool {
+        guard HostsFile.alreadyMaps(address: server.address, portal: server.portal, in: hosts) else { return false }
+        return !remaining.contains { $0.address == server.address && $0.portal == server.portal }
+    }
+
+    /// Whether any of `servers` stores a certificate with the same contents as the file at `url`.
+    private static func certificate(at url: URL, isUsedByAnyOf servers: [Server]) -> Bool {
+        guard let data = try? Data(contentsOf: url) else { return false }
+        return servers.contains { other in
+            guard let otherURL = CertificateImporter.certificateURL(for: other) else { return false }
+            return (try? Data(contentsOf: otherURL)) == data
+        }
     }
 
     // MARK: - Persisted game folder

@@ -122,29 +122,12 @@ struct ServerEditorView: View {
     }
 
     private func save() {
-        server.publicKey = server.normalizedPublicKey
-
-        // Import a newly chosen certificate into our own storage, keyed by the server id.
-        if let pickedCertificateURL {
-            do {
-                let needsScope = pickedCertificateURL.startAccessingSecurityScopedResource()
-                defer { if needsScope { pickedCertificateURL.stopAccessingSecurityScopedResource() } }
-                server.certificateFileName = try CertificateImporter.importCertificate(
-                    from: pickedCertificateURL, forServerID: server.id
-                )
-            } catch {
-                importError = error.localizedDescription
-                return
-            }
+        do {
+            try model.saveServer(server, certificateURL: pickedCertificateURL, isNew: !isEditing)
+            dismiss()
+        } catch {
+            importError = error.localizedDescription
         }
-
-        if isEditing {
-            model.store.update(server)
-        } else {
-            model.store.add(server)
-            model.selectedServerID = server.id
-        }
-        dismiss()
     }
 }
 
