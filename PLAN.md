@@ -51,8 +51,8 @@ Sources: ForeverCore `doc/ForeverSetup.md`, `doc/NewClientBuild.md`, and the off
 - `Injector/latchkey_patch.c`, built into `LatchKey.app/Contents/Resources/liblatchkey.dylib` by a Run Script phase
 
 ## Verified against a real server (2026-12-22)
-Full live run against a ForeverCore server at `100.97.37.105` (stock TC key, region group 8, CA
-`Forever Home Root CA` name-constrained to `actual.battle.net`). The patch log shows the whole chain:
+Full live run against a ForeverCore server (stock TC key, region group 8, with a self-signed root CA
+name-constrained to `actual.battle.net`). The patch log shows the whole chain:
 ```
 key store found at 0x75c3b58580 (scanned 2614 MB): applying server key
 region group 8 key written at 0x75c3b5869c
