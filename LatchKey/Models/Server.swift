@@ -10,7 +10,11 @@ import Foundation
 /// Everything the client needs in order to join lives here: where the server is, which hostname the
 /// client must use for TLS (`portal`), the Ed25519 public key the client has to accept, and the CA that
 /// signed the server's certificate.
-struct Server: Identifiable, Codable, Hashable {
+///
+/// `nonisolated` so its synthesized `Codable`/`Equatable` conformances and validation helpers can be
+/// used off the main actor (the project defaults types to `MainActor` isolation; a pure data model
+/// should not be). This lets the store persist it from a background context and tests check it directly.
+nonisolated struct Server: Identifiable, Codable, Hashable {
     /// The portal hostname the server certificate covers. Changing this breaks TLS, so it is the default
     /// for every new server.
     static let defaultPortal = "trinity.actual.battle.net"
@@ -42,7 +46,7 @@ struct Server: Identifiable, Codable, Hashable {
     var notes: String = ""
 }
 
-extension Server {
+nonisolated extension Server {
     /// A trimmed, uppercased key, which is the form the injector and comparisons expect.
     var normalizedPublicKey: String {
         publicKey.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
