@@ -46,9 +46,14 @@ struct ContentView: View {
 
     private var sidebar: some View {
         @Bindable var model = model
+        // Read the hosts file once per render rather than once per row.
+        let hosts = PrivilegedTasks.readHostsFile()
         return List(selection: $model.selectedServerID) {
             ForEach(model.store.servers) { server in
-                Label(server.name, systemImage: "server.rack")
+                ServerRow(
+                    server: server,
+                    isActive: HostsFile.alreadyMaps(address: server.address, portal: server.portal, in: hosts)
+                )
                     .tag(server.id)
                     .contextMenu {
                         Button("Edit…") { editorServer = server }
@@ -57,11 +62,11 @@ struct ContentView: View {
             }
         }
         .navigationTitle("Servers")
+        .navigationSplitViewColumnWidth(min: 200, ideal: 240)
         // The Delete key removes the selected server, after confirming.
         .onDeleteCommand {
             if let selected = model.selectedServer { serverPendingDeletion = selected }
         }
-        .safeAreaInset(edge: .bottom) { sidebarButtons }
         .overlay {
             if model.store.servers.isEmpty {
                 ContentUnavailableView {
@@ -97,20 +102,34 @@ struct ContentView: View {
             )
         }
     }
+}
 
-    /// Add and remove buttons under the server list, in the style of macOS list editors.
-    private var sidebarButtons: some View {
-        HStack(spacing: 0) {
-            Button("Add Server", systemImage: "plus") { isAddingServer = true }
-            Button("Delete Server", systemImage: "minus") {
-                if let selected = model.selectedServer { serverPendingDeletion = selected }
+/// A sidebar row: server name, its address, and a dot showing whether the game currently points at it.
+private struct ServerRow: View {
+    let server: Server
+    let isActive: Bool
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "server.rack")
+                .frame(width: 20)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(server.name)
+                    .lineLimit(1)
+                Text(server.address)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
-            .disabled(model.selectedServer == nil)
-            Spacer()
+            Spacer(minLength: 4)
+            Circle()
+                .fill(isActive ? Color.green : Color.secondary.opacity(0.35))
+                .frame(width: 8, height: 8)
+                .help(isActive ? "The game is pointed at this server" : "Not the active server")
         }
-        .labelStyle(.iconOnly)
-        .buttonStyle(.borderless)
-        .padding(8)
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(isActive ? "Active" : "")
     }
 }
 
