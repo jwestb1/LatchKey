@@ -63,14 +63,40 @@ nonisolated extension Server {
         (2...12).contains(regionGroup) && regionGroup != 9
     }
 
+    /// An IPv4/IPv6 address or a DNS hostname. Anything else is rejected, because the address is written
+    /// into `/etc/hosts` by a script that runs as root.
     var hasValidAddress: Bool {
         let address = address.trimmingCharacters(in: .whitespacesAndNewlines)
-        return !address.isEmpty && !address.contains(" ")
+        return Self.isIPAddress(address) || Self.isHostname(address)
     }
 
+    /// A DNS hostname with at least two labels, such as `trinity.actual.battle.net`.
     var hasValidPortal: Bool {
         let portal = portal.trimmingCharacters(in: .whitespacesAndNewlines)
-        return !portal.isEmpty && portal.contains(".") && !portal.contains(" ")
+        return portal.contains(".") && Self.isHostname(portal)
+    }
+
+    /// Whether `value` is a numeric IPv4 or IPv6 address.
+    static func isIPAddress(_ value: String) -> Bool {
+        var ipv4 = in_addr()
+        var ipv6 = in6_addr()
+        return inet_pton(AF_INET, value, &ipv4) == 1 || inet_pton(AF_INET6, value, &ipv6) == 1
+    }
+
+    /// Whether `value` is a DNS hostname: dot-separated labels of ASCII letters, digits and hyphens, each
+    /// 1–63 characters and not starting or ending with a hyphen, 253 characters at most.
+    ///
+    /// This is deliberately strict. It guarantees the value contains no whitespace, quotes, newlines or
+    /// shell syntax, which matters because hostnames end up in `/etc/hosts` and `LatchKey.wtf`.
+    static func isHostname(_ value: String) -> Bool {
+        guard !value.isEmpty, value.utf8.count <= 253 else { return false }
+        let labels = value.split(separator: ".", omittingEmptySubsequences: false)
+        return labels.allSatisfy { label in
+            guard (1...63).contains(label.utf8.count), label.first != "-", label.last != "-" else { return false }
+            return label.unicodeScalars.allSatisfy { scalar in
+                scalar.isASCII && (CharacterSet.alphanumerics.contains(scalar) || scalar == "-")
+            }
+        }
     }
 
     /// Whether the server has everything it needs before the user is allowed to save it.

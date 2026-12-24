@@ -32,6 +32,8 @@ struct AddServerWizardView: View {
     @State private var step: Step = .name
     @State private var server = Server()
     @State private var certificateURL: URL?
+    /// The user's confirmation for a CA that is not limited to the game's domain.
+    @State private var acknowledgedCertificateRisk = false
     @State private var isPickingCertificate = false
     @State private var useStandardSettings = true
     @State private var portResults: [PortChecker.Result] = []
@@ -55,6 +57,7 @@ struct AddServerWizardView: View {
                 certificateURL = url
             }
         }
+        .onChange(of: certificateURL) { acknowledgedCertificateRisk = false }
         .alert("Could Not Add Server", isPresented: .constant(saveError != nil)) {
             Button("OK") { saveError = nil }
         } message: {
@@ -87,7 +90,7 @@ struct AddServerWizardView: View {
             if step == .review {
                 Button("Add Server") { save() }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(!server.isComplete)
+                    .disabled(!server.isComplete || !certificateAllowed)
             } else {
                 Button("Next") { move(by: 1) }
                     .keyboardShortcut(.defaultAction)
@@ -176,6 +179,13 @@ struct AddServerWizardView: View {
                 certificateURL = url
                 return true
             }
+            if let certificateURL {
+                CertificateScopeNotice(
+                    certificateURL: certificateURL,
+                    portal: server.portal,
+                    acknowledgedRisk: $acknowledgedCertificateRisk
+                )
+            }
         } footer: {
             Text("Most private servers give you a certificate file, usually named ca.pem or ca.crt. It lets the game trust the server. If your admin didn't give you one, click Next to skip this step.")
         }
@@ -240,10 +250,17 @@ struct AddServerWizardView: View {
         switch step {
         case .name: !server.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         case .address: server.hasValidAddress
-        case .certificate: true
+        case .certificate: certificateAllowed
         case .advanced: server.hasValidPortal && server.hasValidPublicKey && server.hasValidRegionGroup
-        case .review: server.isComplete
+        case .review: server.isComplete && certificateAllowed
         }
+    }
+
+    /// No certificate, or a readable one that is limited to the game's domain or explicitly accepted.
+    private var certificateAllowed: Bool {
+        CertificateScopeNotice.allowsSaving(
+            certificateURL, portal: server.portal, acknowledgedRisk: acknowledgedCertificateRisk
+        )
     }
 
     private func move(by offset: Int) {

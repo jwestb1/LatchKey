@@ -298,13 +298,12 @@ struct ServerDetailView: View {
                     try PrivilegedTasks.applyHostsEntry(address: server.address, portal: server.portal)
                 }
 
-                // Trust the CA (login keychain, native dialog) only if it is not trusted yet.
-                if let certificateURL = CertificateImporter.certificateURL(for: server) {
-                    let path = certificateURL.path(percentEncoded: false)
-                    if !PrivilegedTasks.isCertificateTrusted(at: path) {
-                        launchStatus = "Trusting certificate…"
-                        try PrivilegedTasks.trustCertificate(at: path)
-                    }
+                // Trust the CA for TLS only (login keychain, native dialog). Skipped when it already is;
+                // a CA trusted for everything by an older LatchKey is narrowed to TLS here.
+                if let certificateURL = CertificateImporter.certificateURL(for: server),
+                   CertificateInspector.trustState(at: certificateURL) != .trustedForTLS {
+                    launchStatus = "Trusting certificate…"
+                    try PrivilegedTasks.trustCertificate(at: certificateURL.path(percentEncoded: false))
                 }
 
                 launchStatus = "Launching…"

@@ -35,9 +35,34 @@ final class ServerStore {
             servers = try JSONDecoder().decode([Server].self, from: data)
             lastError = nil
         } catch {
-            // Keep whatever is on disk rather than overwriting a file we could not read.
-            lastError = "Could not read the server list: \(error.localizedDescription)"
+            // The list starts empty, and the next save would overwrite the file. Keep a copy first so the
+            // user's servers can be recovered.
+            servers = []
+            var message = "Could not read the server list: \(error.localizedDescription)"
+            if let backup = backUpUnreadableFile() {
+                message += " A copy of the file was saved as \"\(backup.lastPathComponent)\" next to it."
+            }
+            lastError = message
         }
+    }
+
+    /// Copies the unreadable list to `servers.json.unreadable-<timestamp>` and returns the copy's URL.
+    private func backUpUnreadableFile() -> URL? {
+        let stamp = Date.now.formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false))
+            .replacingOccurrences(of: ":", with: "-")
+        let backup = fileURL.deletingLastPathComponent()
+            .appending(path: "\(fileURL.lastPathComponent).unreadable-\(stamp)", directoryHint: .notDirectory)
+        do {
+            try FileManager.default.copyItem(at: fileURL, to: backup)
+            return backup
+        } catch {
+            return nil
+        }
+    }
+
+    /// Dismisses `lastError` once the user has seen it.
+    func clearError() {
+        lastError = nil
     }
 
     private func save() {
