@@ -16,6 +16,7 @@ final class GameLauncher {
         case injectorMissing
         case patchedClientMissing
         case serverIncomplete
+        case alreadyRunning
 
         var errorDescription: String? {
             switch self {
@@ -25,6 +26,8 @@ final class GameLauncher {
                 "The patched client has not been prepared yet."
             case .serverIncomplete:
                 "This server is missing a valid address, portal or public key."
+            case .alreadyRunning:
+                "The game is already running from LatchKey. Quit it before launching again."
             }
         }
     }
@@ -40,9 +43,9 @@ final class GameLauncher {
     private var runningProcess: Process?
     private var logTask: Task<Void, Never>?
 
-    var isRunning: Bool {
-        runningProcess?.isRunning ?? false
-    }
+    /// Whether the client LatchKey launched is still running. Stored (not read from `Process`) so the UI
+    /// updates when the game quits; the process's termination handler clears it.
+    private(set) var isRunning = false
 
     // MARK: - Configuration
 
@@ -82,6 +85,7 @@ final class GameLauncher {
     /// Returns once the process has started; the key patch happens inside the client and is reported
     /// through `logLines`.
     func launch(server: Server, install: GameInstall) throws {
+        guard !isRunning else { throw LaunchError.alreadyRunning }
         guard server.isComplete else { throw LaunchError.serverIncomplete }
         guard let injector = Self.injectorURL else { throw LaunchError.injectorMissing }
 
@@ -113,8 +117,16 @@ final class GameLauncher {
         process.arguments = ["-config", install.latchKeyConfigFile.lastPathComponent]
         process.environment = environment
 
+        process.terminationHandler = { [weak self] _ in
+            Task { @MainActor in
+                self?.isRunning = false
+                self?.runningProcess = nil
+            }
+        }
+
         try process.run()
         runningProcess = process
+        isRunning = true
         startTailing(logURL)
     }
 
@@ -140,7 +152,8 @@ final class GameLauncher {
                         }
                     }
                 }
-                guard let self, await MainActor.run(body: { self.isRunning }) else { break }
+                // One last read after the game quits picks up its final lines, then stop.
+                guard let self, self.isRunning else { break }
                 try? await Task.sleep(for: .milliseconds(400))
             }
         }

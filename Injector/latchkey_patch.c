@@ -143,6 +143,11 @@ static int find_stores(mach_vm_address_t stores[MAX_STORES], int *anchor_hits, d
     static region_t regions[MAX_REGIONS];
     static uint8_t *buf;
     if (!buf) buf = malloc(CHUNK);
+    if (!buf) {
+        *anchor_hits = 0;
+        *megabytes = 0;
+        return 0;
+    }
     size_t nr = heap_regions(regions, MAX_REGIONS);
     int found = 0;
     *anchor_hits = 0;
@@ -160,27 +165,40 @@ static int find_stores(mach_vm_address_t stores[MAX_STORES], int *anchor_hits, d
                     stores[found++] = hit - 4;
             }
             if (take < CHUNK) break;
-            off += CHUNK - 32;
+            // Overlap by 31 bytes: a 32-byte key that straddles the boundary is still found, but one that
+            // ends exactly at the boundary is not found a second time (which would look like two stores).
+            off += CHUNK - 31;
         }
     }
     *megabytes = total / (1024.0 * 1024.0);
     return found;
 }
 
+// Consecutive failed writes. Used to back off and to keep the log from growing without bound.
+static unsigned write_failures;
+
+// Log the first few failures, then only every 60th, so a write that keeps failing cannot fill the disk.
+static bool should_log_failure(void) {
+    return write_failures <= 3 || write_failures % 60 == 0;
+}
+
 static bool patch(mach_vm_address_t array) {
     mach_vm_address_t addr = array + (target_group - 1) * ENTRY_SIZE + 4;
     kern_return_t kr = mach_vm_write(mach_task_self(), addr, (vm_offset_t)new_key, 32);
     if (kr != KERN_SUCCESS) {
-        say("write failed at 0x%llx: %s", addr, mach_error_string(kr));
+        write_failures++;
+        if (should_log_failure())
+            say("write failed at 0x%llx: %s (failure %u)", addr, mach_error_string(kr), write_failures);
         return false;
     }
+    write_failures = 0;
     bool ok = store_state(array, false) == STORE_PATCHED;
     say(ok ? "region group %d key written at 0x%llx" : "verification failed after writing at 0x%llx (group %d)",
         target_group, addr);
     return ok;
 }
 
-static void *watch(void *unused) {
+__attribute__((unused)) static void *watch(void *unused) {
     (void)unused;
     mach_vm_address_t store = 0;
     time_t last_report = 0;
@@ -188,7 +206,12 @@ static void *watch(void *unused) {
         if (store) {
             store_state_t st = store_state(store, false);
             if (st == STORE_PATCHED) { usleep(500 * 1000); continue; }
-            if (st == STORE_ORIGINAL) { say("client restored the original key: writing it again"); patch(store); continue; }
+            if (st == STORE_ORIGINAL) {
+                if (write_failures == 0) say("client restored the original key: writing it again");
+                // Back off after a failed write instead of retrying in a tight loop.
+                if (!patch(store)) usleep(1000 * 1000);
+                continue;
+            }
             say("key store was freed; searching again");
             store = 0;
         }
@@ -203,6 +226,9 @@ static void *watch(void *unused) {
             if (patch(stores[0]) || store_state(stores[0], false) == STORE_PATCHED) {
                 store = stores[0];
                 say("READY");
+            } else {
+                // Rescanning ~2.6 GB immediately would pin a CPU core; wait before trying again.
+                usleep(1000 * 1000);
             }
             continue;
         }
@@ -216,7 +242,12 @@ static void *watch(void *unused) {
     return NULL;
 }
 
+#ifndef LATCHKEY_NO_CONSTRUCTOR
 __attribute__((constructor)) static void latchkey_init(void) {
+    // Do not leak the injection into processes the client starts (crash reporter, helpers). Done first so
+    // it also happens when the configuration below is invalid and the patch is disabled.
+    unsetenv("DYLD_INSERT_LIBRARIES");
+
     const char *log_path = getenv("LATCHKEY_LOG");
     if (log_path && *log_path) log_file = fopen(log_path, "a");
 
@@ -232,11 +263,9 @@ __attribute__((constructor)) static void latchkey_init(void) {
         say("LATCHKEY_REGION_GROUP must be 2-12 (not 9): patch disabled");
         return;
     }
-    // Do not leak the injection into processes the client starts (crash reporter, helpers).
-    unsetenv("DYLD_INSERT_LIBRARIES");
-
     say("----- LatchKey patch loaded into pid %d (region group %d)", getpid(), target_group);
     pthread_t t;
     pthread_create(&t, NULL, watch, NULL);
     pthread_detach(t);
 }
+#endif

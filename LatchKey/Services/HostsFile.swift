@@ -9,7 +9,7 @@ import Foundation
 ///
 /// LatchKey only ever touches text between its own markers, so the rest of the user's hosts file is left
 /// exactly as it is. Keeping this separate from the privileged write makes it testable without root.
-enum HostsFile {
+nonisolated enum HostsFile {
     static let path = "/etc/hosts"
     static let beginMarker = "# LatchKey start"
     static let endMarker = "# LatchKey end"

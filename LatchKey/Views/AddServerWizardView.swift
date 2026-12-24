@@ -293,12 +293,15 @@ struct AddServerWizardView: View {
         isCheckingPorts = false
     }
 
+    /// Saving may show macOS's dialog for untrusting a replaced certificate, so it runs as a task.
     private func save() {
-        do {
-            try model.saveServer(server, certificateURL: certificateURL, isNew: true)
-            dismiss()
-        } catch {
-            saveError = error.localizedDescription
+        Task {
+            do {
+                try await model.saveServer(server, certificateURL: certificateURL, isNew: true)
+                dismiss()
+            } catch {
+                saveError = error.localizedDescription
+            }
         }
     }
 }

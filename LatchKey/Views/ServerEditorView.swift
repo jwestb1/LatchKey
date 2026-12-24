@@ -138,12 +138,15 @@ struct ServerEditorView: View {
         return "None"
     }
 
+    /// Saving may show macOS's dialog for untrusting a replaced certificate, so it runs as a task.
     private func save() {
-        do {
-            try model.saveServer(server, certificateURL: pickedCertificateURL, isNew: !isEditing)
-            dismiss()
-        } catch {
-            importError = error.localizedDescription
+        Task {
+            do {
+                try await model.saveServer(server, certificateURL: pickedCertificateURL, isNew: !isEditing)
+                dismiss()
+            } catch {
+                importError = error.localizedDescription
+            }
         }
     }
 }
