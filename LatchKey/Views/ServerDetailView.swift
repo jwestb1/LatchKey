@@ -5,7 +5,7 @@
 
 import SwiftUI
 
-/// Shows a server's readiness checklist and the Play button.
+/// Shows a server's header with the Play button, followed by readiness cards.
 struct ServerDetailView: View {
     @Environment(AppModel.self) private var model
 
@@ -22,15 +22,23 @@ struct ServerDetailView: View {
     private var install: GameInstall { model.gameInstall }
 
     var body: some View {
-        Form {
-            serverSection
-            clientSection
-            connectionSection
-            if model.launcher.isRunning || !model.launcher.logLines.isEmpty {
-                patchLogSection
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                header
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 16, alignment: .top)], spacing: 16) {
+                    clientCard
+                    connectionCard
+                }
+                portsCard
+                detailsCard
+                if model.launcher.isRunning || !model.launcher.logLines.isEmpty {
+                    patchLogCard
+                }
             }
+            .padding(20)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
         }
-        .formStyle(.grouped)
         .navigationTitle(server.name)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -39,21 +47,6 @@ struct ServerDetailView: View {
             ToolbarItem(placement: .primaryAction) {
                 Button("Delete", systemImage: "trash", action: onDelete)
                     .disabled(isLaunching)
-            }
-            ToolbarItem(placement: .confirmationAction) {
-                Button {
-                    play()
-                } label: {
-                    if isLaunching {
-                        HStack(spacing: 6) {
-                            ProgressView().controlSize(.small)
-                            Text(launchStatus ?? "Working…")
-                        }
-                    } else {
-                        Label("Play", systemImage: "play.fill")
-                    }
-                }
-                .disabled(isLaunching || !install.isValid)
             }
         }
         .task(id: server.id) {
@@ -66,11 +59,146 @@ struct ServerDetailView: View {
         }
     }
 
-    // MARK: - Sections
+    // MARK: - Header
 
-    private var serverSection: some View {
-        Section("Server") {
-            LabeledContent("Address", value: server.address)
+    /// Play sits beside the server info when there is room, and drops below it in narrow windows.
+    private var header: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 14) {
+                headerInfo
+                Spacer(minLength: 12)
+                playButton
+            }
+            VStack(alignment: .leading, spacing: 14) {
+                headerInfo
+                playButton
+            }
+        }
+        .padding(16)
+        .background(.background.secondary, in: .rect(cornerRadius: 16))
+    }
+
+    private var headerInfo: some View {
+        HStack(alignment: .center, spacing: 14) {
+            Image(systemName: "server.rack")
+                .font(.system(size: 26, weight: .medium))
+                .foregroundStyle(.white)
+                .frame(width: 52, height: 52)
+                .background(Color.accentColor.gradient, in: .rect(cornerRadius: 12))
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(server.name)
+                    .font(.title2.bold())
+                    .lineLimit(1)
+                Text("\(server.address) → \(server.portal)")
+                    .font(.callout.monospaced())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .textSelection(.enabled)
+                readinessPill
+                    .fixedSize()
+            }
+        }
+    }
+
+    /// Summarizes the checklist, e.g. "4 of 5 ready".
+    private var readinessPill: some View {
+        let checks = readinessChecks
+        let passed = checks.filter { $0 }.count
+        let allReady = passed == checks.count
+        return Label(
+            allReady ? "Ready to play" : "\(passed) of \(checks.count) ready",
+            systemImage: allReady ? "checkmark.circle.fill" : "exclamationmark.circle.fill"
+        )
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(allReady ? .green : .orange)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background((allReady ? Color.green : Color.orange).opacity(0.15), in: .capsule)
+    }
+
+    private var playButton: some View {
+        Button {
+            play()
+        } label: {
+            Group {
+                if isLaunching {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text(launchStatus ?? "Working…")
+                    }
+                } else {
+                    Label("Play", systemImage: "play.fill")
+                }
+            }
+            .font(.headline)
+            .frame(minWidth: 110)
+        }
+        .buttonStyle(.glassProminent)
+        .controlSize(.extraLarge)
+        .keyboardShortcut(.return, modifiers: .command)
+        .disabled(isLaunching || !install.isValid)
+    }
+
+    // MARK: - Cards
+
+    private var clientCard: some View {
+        Card(title: "Client", systemImage: "desktopcomputer") {
+            statusRow(
+                title: "Client found",
+                detail: install.clientBuild.map { "Build \($0)" } ?? "Not found in \(install.foreverFolder.lastPathComponent)",
+                isOK: install.isValid
+            )
+            statusRow(
+                title: "Patched client",
+                detail: install.isPatchedClientUpToDate ? "Up to date" : "Prepared when you play",
+                isOK: install.isPatchedClientUpToDate
+            )
+        }
+    }
+
+    private var connectionCard: some View {
+        Card(title: "Connection", systemImage: "network") {
+            statusRow(
+                title: "Hosts entry",
+                detail: hostsConfigured ? "Points here" : "Set when you play",
+                isOK: hostsConfigured
+            )
+            if server.certificateFileName != nil {
+                statusRow(title: "Certificate", detail: "Stored", isOK: true)
+            }
+        }
+    }
+
+    private var portsCard: some View {
+        Card(title: "Ports", systemImage: "antenna.radiowaves.left.and.right") {
+            HStack(spacing: 10) {
+                if portResults.isEmpty {
+                    Text(isCheckingPorts ? "Checking…" : "Not checked yet")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(portResults) { result in
+                        portChip(result)
+                    }
+                }
+                Spacer()
+                Button {
+                    Task { await checkPorts() }
+                } label: {
+                    if isCheckingPorts {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Label("Recheck", systemImage: "arrow.clockwise")
+                    }
+                }
+                .buttonStyle(.borderless)
+                .disabled(isCheckingPorts || server.address.isEmpty)
+            }
+        }
+    }
+
+    private var detailsCard: some View {
+        Card(title: "Details", systemImage: "info.circle") {
             LabeledContent("Portal", value: server.portal)
             LabeledContent("Region Group", value: "\(server.regionGroup)")
             if !server.notes.isEmpty {
@@ -79,57 +207,8 @@ struct ServerDetailView: View {
         }
     }
 
-    private var clientSection: some View {
-        Section("Client") {
-            statusRow(
-                title: "Client found",
-                detail: install.clientBuild.map { "Build \($0)" } ?? "Not found in \(install.foreverFolder.lastPathComponent)",
-                isOK: install.isValid
-            )
-            statusRow(
-                title: "Patched client ready",
-                detail: install.isPatchedClientUpToDate ? "Up to date" : "Needs to be prepared",
-                isOK: install.isPatchedClientUpToDate
-            )
-        }
-    }
-
-    private var connectionSection: some View {
-        Section("Connection") {
-            statusRow(
-                title: "Hosts entry",
-                detail: hostsConfigured ? "\(server.address) → \(server.portal)" : "Will be set when you play",
-                isOK: hostsConfigured
-            )
-            if server.certificateFileName != nil {
-                statusRow(
-                    title: "Certificate added",
-                    detail: "A CA certificate is stored for this server",
-                    isOK: true
-                )
-            }
-            ForEach(portResults) { result in
-                statusRow(
-                    title: "Port \(result.port.number) (\(result.port.label))",
-                    detail: result.isReachable ? "Reachable" : "No response",
-                    isOK: result.isReachable
-                )
-            }
-            Button {
-                Task { await checkPorts() }
-            } label: {
-                if isCheckingPorts {
-                    HStack { ProgressView().controlSize(.small); Text("Checking…") }
-                } else {
-                    Text("Check Ports")
-                }
-            }
-            .disabled(isCheckingPorts || server.address.isEmpty)
-        }
-    }
-
-    private var patchLogSection: some View {
-        Section("Patch Log") {
+    private var patchLogCard: some View {
+        Card(title: "Patch Log", systemImage: "terminal") {
             if model.launcher.isReady {
                 Label("Key in place — ready to connect", systemImage: "checkmark.seal.fill")
                     .foregroundStyle(.green)
@@ -142,8 +221,10 @@ struct ServerDetailView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
+                .padding(8)
             }
             .frame(maxHeight: 160)
+            .background(.background, in: .rect(cornerRadius: 8))
         }
     }
 
@@ -153,17 +234,43 @@ struct ServerDetailView: View {
         PrivilegedTasks.hostsAlreadyMaps(address: server.address, portal: server.portal)
     }
 
+    /// Each readiness check shown in the cards, used for the header summary.
+    private var readinessChecks: [Bool] {
+        var checks = [install.isValid, install.isPatchedClientUpToDate, hostsConfigured]
+        checks += portResults.map(\.isReachable)
+        return checks
+    }
+
     private func statusRow(title: String, detail: String, isOK: Bool) -> some View {
-        LabeledContent {
-            Text(detail).foregroundStyle(.secondary)
-        } label: {
-            Label {
-                Text(title)
-            } icon: {
-                Image(systemName: isOK ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(isOK ? .green : .secondary)
-            }
+        HStack {
+            Image(systemName: isOK ? "checkmark.circle.fill" : "circle.dashed")
+                .foregroundStyle(isOK ? .green : .secondary)
+            Text(title)
+            Spacer()
+            Text(detail)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
         }
+    }
+
+    private func portChip(_ result: PortChecker.Result) -> some View {
+        HStack(spacing: 5) {
+            Circle()
+                .fill(result.isReachable ? Color.green : Color.red)
+                .frame(width: 7, height: 7)
+            Text(verbatim: "\(result.port.number)")
+                .font(.callout.monospacedDigit().weight(.medium))
+            Text(result.port.label)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(.background, in: .capsule)
+        .help(result.isReachable ? "Reachable" : "No response")
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(result.isReachable ? "Reachable" : "No response")
     }
 
     private func checkPorts() async {
@@ -206,5 +313,24 @@ struct ServerDetailView: View {
                 launchError = error.localizedDescription
             }
         }
+    }
+}
+
+/// A rounded card with a titled header, used for each group in the detail pane.
+private struct Card<Content: View>: View {
+    let title: LocalizedStringKey
+    let systemImage: String
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(title, systemImage: systemImage)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+            content
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.background.secondary, in: .rect(cornerRadius: 12))
     }
 }
