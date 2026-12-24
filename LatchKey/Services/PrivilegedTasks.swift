@@ -77,7 +77,7 @@ nonisolated enum PrivilegedTasks {
     static func trustCertificate(at path: String) async throws {
         let keychain = loginKeychainPath
         let result = try await inBackground {
-            try runUnprivilegedResult(
+            try ProcessRunner.run(
                 "/usr/bin/security",
                 ["add-trusted-cert", "-r", "trustRoot", "-p", "ssl", "-k", keychain, path]
             )
@@ -92,7 +92,7 @@ nonisolated enum PrivilegedTasks {
     /// macOS confirms the change with its own dialog.
     static func untrustCertificate(at path: String) async {
         _ = try? await inBackground {
-            try runUnprivilegedResult("/usr/bin/security", ["remove-trusted-cert", path])
+            try ProcessRunner.run("/usr/bin/security", ["remove-trusted-cert", path])
         }
     }
 
@@ -142,7 +142,7 @@ nonisolated enum PrivilegedTasks {
     /// so it needs no escaping. `osascript` is used instead of `NSAppleScript` because it is safe to run
     /// from a background thread.
     private static func runPrivileged(_ script: String) throws {
-        let result = try runUnprivilegedResult("/usr/bin/osascript", [
+        let result = try ProcessRunner.run("/usr/bin/osascript", [
             "-e", "on run argv",
             "-e", "do shell script (item 1 of argv) with administrator privileges",
             "-e", "end run",
@@ -152,19 +152,5 @@ nonisolated enum PrivilegedTasks {
         // -128 is the standard "user cancelled" code from the authorization dialog.
         if result.output.contains("(-128)") { throw TaskError.cancelled }
         throw TaskError.scriptFailed(result.output.isEmpty ? "The privileged task failed." : result.output)
-    }
-
-    private static func runUnprivilegedResult(_ launchPath: String, _ arguments: [String]) throws -> (status: Int32, output: String) {
-        let process = Process()
-        process.executableURL = URL(filePath: launchPath)
-        process.arguments = arguments
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = pipe
-        try process.run()
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        let output = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        return (process.terminationStatus, output)
     }
 }

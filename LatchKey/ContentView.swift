@@ -23,7 +23,7 @@ struct ContentView: View {
             AddServerWizardView()
         }
         .sheet(item: $editorServer) { server in
-            ServerEditorView(mode: .edit(server))
+            ServerEditorView(server: server)
         }
         .confirmationDialog(
             "Delete \"\(serverPendingDeletion?.name ?? "")\"?",

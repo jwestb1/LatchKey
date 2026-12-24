@@ -158,10 +158,4 @@ final class GameLauncher {
             }
         }
     }
-
-    /// Stops following the log. The client keeps running; quitting it is up to the user.
-    func stopTailing() {
-        logTask?.cancel()
-        logTask = nil
-    }
 }

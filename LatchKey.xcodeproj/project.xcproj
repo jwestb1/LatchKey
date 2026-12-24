@@ -21,8 +21,8 @@
     { "kind": "folder", "path": "LatchKey", "target-membership": [ "LatchKey" ] },
     { "kind": "folder", "path": "LatchKeyTests", "target-membership": [ "LatchKeyTests" ] },
     { "kind": "folder", "path": "LatchKeyUITests", "target-membership": [ "LatchKeyUITests" ] },
-    { "path": "README.md", "target-membership": [ "LatchKey/resources" ] },
-    { "path": "PLAN.md", "target-membership": [ "LatchKey/resources" ] },
+    { "path": "README.md" },
+    { "path": "PLAN.md" },
     {
       "kind": "group",
       "name": "Products",

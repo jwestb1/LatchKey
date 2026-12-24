@@ -128,7 +128,7 @@ final class AppModel {
     }
 
     /// Whether any of `servers` stores a certificate with the same contents as the file at `url`.
-    private static func certificate(at url: URL, isUsedByAnyOf servers: [Server]) -> Bool {
+    static func certificate(at url: URL, isUsedByAnyOf servers: [Server]) -> Bool {
         guard let data = try? Data(contentsOf: url) else { return false }
         return servers.contains { other in
             guard let otherURL = CertificateImporter.certificateURL(for: other) else { return false }

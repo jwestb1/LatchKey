@@ -19,21 +19,10 @@ import Foundation
 enum ClientPatcher {
     enum PatchError: LocalizedError {
         case originalMissing
-        case commandFailed(tool: String, output: String)
 
         var errorDescription: String? {
-            switch self {
-            case .originalMissing:
-                "The original World of Warcraft client was not found to copy from."
-            case .commandFailed(let tool, let output):
-                "\(tool) failed: \(output)"
-            }
+            "The original World of Warcraft client was not found to copy from."
         }
-    }
-
-    /// Whether the patched copy exists and matches the installed client build.
-    static func isPrepared(install: GameInstall) -> Bool {
-        install.isPatchedClientUpToDate
     }
 
     /// Creates (or rebuilds) the re-signed client copy. Safe to call again after a client update.
@@ -54,28 +43,8 @@ enum ClientPatcher {
             try fileManager.copyItem(at: source, to: destination)
 
             let path = destination.path(percentEncoded: false)
-            try run("/usr/bin/xattr", ["-cr", path])
-            try run("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", path])
+            try ProcessRunner.runChecked("/usr/bin/xattr", ["-cr", path])
+            try ProcessRunner.runChecked("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", path])
         }.value
-    }
-
-    /// Runs a tool and throws with its output if it exits non-zero.
-    ///
-    /// `nonisolated` because `prepareClient` calls it from a detached background task; it touches no
-    /// shared state, so it does not need the main actor (the project's default isolation).
-    nonisolated private static func run(_ launchPath: String, _ arguments: [String]) throws {
-        let process = Process()
-        process.executableURL = URL(filePath: launchPath)
-        process.arguments = arguments
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = pipe
-        try process.run()
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        if process.terminationStatus != 0 {
-            let output = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-            throw PatchError.commandFailed(tool: (launchPath as NSString).lastPathComponent, output: output)
-        }
     }
 }

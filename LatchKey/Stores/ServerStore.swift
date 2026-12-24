@@ -93,13 +93,12 @@ final class ServerStore {
 
     /// Removes the server and the CA certificate copied for it.
     ///
-    /// Trusting and untrusting the certificate in the System keychain is handled separately, because it
-    /// needs an administrator prompt.
+    /// Untrusting the certificate is handled by `AppModel.deleteServer`, because macOS asks the user to
+    /// confirm trust changes.
     func delete(_ server: Server) {
         servers.removeAll { $0.id == server.id }
         if let fileName = server.certificateFileName {
-            let url = AppStorageLocations.certificatesDirectory.appending(path: fileName, directoryHint: .notDirectory)
-            try? FileManager.default.removeItem(at: url)
+            try? FileManager.default.removeItem(at: CertificateImporter.storedURL(forFileName: fileName))
         }
         save()
     }
