@@ -5,15 +5,13 @@
 
 import Foundation
 
-/// The two operations that need administrator rights: editing `/etc/hosts` and trusting a CA in the
-/// System keychain.
-///
-/// Each run shows exactly one password prompt. Where a server needs both a hosts change and a new
-/// trusted certificate, the work is combined into a single script so the user is asked once.
+/// Changes to the system that need the user's approval: editing `/etc/hosts` (administrator password via
+/// `osascript`) and trusting a server's CA in the login keychain (macOS's own trust dialog).
 enum PrivilegedTasks {
     enum TaskError: LocalizedError {
         case cancelled
         case scriptFailed(String)
+        case invalidHostsEntry
 
         var errorDescription: String? {
             switch self {
@@ -21,6 +19,8 @@ enum PrivilegedTasks {
                 "Administrator permission was not granted."
             case .scriptFailed(let message):
                 message
+            case .invalidHostsEntry:
+                "The server address or portal is not a valid IP address or hostname, so the hosts file was not changed."
             }
         }
     }
@@ -36,34 +36,31 @@ enum PrivilegedTasks {
         HostsFile.alreadyMaps(address: address, portal: portal, in: readHostsFile())
     }
 
-    /// Whether the certificate at `path` already evaluates as a trusted root for this user.
-    ///
-    /// `verify-cert` succeeds only when the certificate chains to a trust anchor, so for a self-signed
-    /// root this is true exactly when the user has trusted it.
-    static func isCertificateTrusted(at path: String) -> Bool {
-        guard let process = try? runUnprivilegedResult("/usr/bin/security", ["verify-cert", "-c", path]) else {
-            return false
-        }
-        return process.status == 0
-    }
-
     // MARK: - Hosts (needs administrator rights)
 
     /// Points `/etc/hosts` at a server. Shows one password prompt.
     static func applyHostsEntry(address: String, portal: String) throws {
+        // Checked again here, right before running as root, so a hand-edited servers.json cannot smuggle
+        // shell syntax into the script even if it bypassed the editor's validation.
+        guard Server.isIPAddress(address) || Server.isHostname(address),
+              portal.contains("."), Server.isHostname(portal)
+        else { throw TaskError.invalidHostsEntry }
         let newHosts = HostsFile.applying(address: address, portal: portal, to: readHostsFile())
-        try runPrivileged(writeHostsCommand(newHosts))
+        try runPrivileged(try writeHostsCommand(newHosts))
     }
 
     /// Removes LatchKey's hosts block. Shows one password prompt. Used when a server is deleted.
     static func removeHostsEntry() throws {
         let newHosts = HostsFile.removingBlock(from: readHostsFile())
-        try runPrivileged(writeHostsCommand(newHosts))
+        try runPrivileged(try writeHostsCommand(newHosts))
     }
 
     // MARK: - Certificate trust (login keychain, native trust dialog)
 
-    /// Trusts a CA certificate as a root in the user's login keychain.
+    /// Trusts a CA certificate as a root in the user's login keychain, for TLS server authentication only.
+    ///
+    /// `-p ssl` limits the trust setting to the SSL policy, so the CA cannot be used to vouch for code
+    /// signing, email or other purposes. Re-running it replaces any earlier, broader trust setting.
     ///
     /// This is deliberately not wrapped in `osascript`: `security add-trusted-cert` changes the user's
     /// trust settings, which macOS confirms with its own SecurityAgent dialog. That dialog can only
@@ -74,7 +71,7 @@ enum PrivilegedTasks {
         let keychain = loginKeychainPath
         let result = try runUnprivilegedResult(
             "/usr/bin/security",
-            ["add-trusted-cert", "-r", "trustRoot", "-k", keychain, path]
+            ["add-trusted-cert", "-r", "trustRoot", "-p", "ssl", "-k", keychain, path]
         )
         if result.status != 0 {
             if result.status == 128 { throw TaskError.cancelled } // user dismissed the trust dialog
@@ -95,15 +92,28 @@ enum PrivilegedTasks {
 
     // MARK: - Shell fragments
 
-    private static func writeHostsCommand(_ contents: String) -> String {
-        // Write via a heredoc to a temp file, then move it into place atomically.
-        let marker = "LATCHKEY_HOSTS_EOF"
+    /// The root shell script that replaces `/etc/hosts` with `contents`.
+    ///
+    /// The new file is created with `mktemp` inside `/private/etc`, which only root can write to, and then
+    /// renamed over the hosts file. A fixed name in the world-writable `/tmp` would let another local user
+    /// pre-create or symlink the file and end up owning or redirecting the write. The heredoc marker is
+    /// random and quoted, so the contents are never expanded or executed by the shell.
+    static func writeHostsCommand(_ contents: String) throws -> String {
+        let marker = "LATCHKEY_EOF_" + UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        // The marker on a line of its own would end the heredoc early. A random marker makes that
+        // practically impossible; refuse outright rather than rely on it.
+        guard !contents.contains(marker) else { throw TaskError.invalidHostsEntry }
+        let body = contents.hasSuffix("\n") || contents.isEmpty ? contents : contents + "\n"
         return """
-        cat > /tmp/latchkey_hosts <<'\(marker)'
-        \(contents)\(marker)
-        chmod 644 /tmp/latchkey_hosts
-        mv /tmp/latchkey_hosts /etc/hosts
-        dscacheutil -flushcache 2>/dev/null || true
+        set -e
+        tmp=$(/usr/bin/mktemp /private/etc/hosts.latchkey.XXXXXX)
+        trap '/bin/rm -f "$tmp"' EXIT
+        /bin/cat > "$tmp" <<'\(marker)'
+        \(body)\(marker)
+        /bin/chmod 644 "$tmp"
+        /bin/mv -f "$tmp" /private/etc/hosts
+        trap - EXIT
+        /usr/bin/dscacheutil -flushcache 2>/dev/null || true
         """
     }
 

@@ -58,9 +58,22 @@ final class AppModel {
         if let certificateURL {
             let needsScope = certificateURL.startAccessingSecurityScopedResource()
             defer { if needsScope { certificateURL.stopAccessingSecurityScopedResource() } }
+
+            // Refuse files that are not certificates before anything is stored.
+            _ = try CertificateInspector.loadCertificate(at: certificateURL)
+
+            let previous = isNew ? nil : store.server(withID: server.id)
+            let previousURL = previous.flatMap(CertificateImporter.certificateURL(for:))
+            retirePreviousCertificate(at: previousURL, replacedBy: certificateURL, for: server.id)
+
             server.certificateFileName = try CertificateImporter.importCertificate(
                 from: certificateURL, forServerID: server.id
             )
+
+            // A different file extension leaves the old copy under another name; remove it.
+            if let previousURL, previousURL.lastPathComponent != server.certificateFileName {
+                try? FileManager.default.removeItem(at: previousURL)
+            }
         }
 
         if isNew {
@@ -68,6 +81,19 @@ final class AppModel {
             selectedServerID = server.id
         } else {
             store.update(server)
+        }
+    }
+
+    /// When a server's CA is replaced by a different one, stops trusting the old CA unless another saved
+    /// server still uses it. Runs before the import, while the old file is still on disk to untrust.
+    private func retirePreviousCertificate(at previousURL: URL?, replacedBy newURL: URL, for serverID: Server.ID) {
+        guard let previousURL,
+              let previousData = try? Data(contentsOf: previousURL),
+              previousData != (try? Data(contentsOf: newURL))
+        else { return }
+        let others = store.servers.filter { $0.id != serverID }
+        if !Self.certificate(at: previousURL, isUsedByAnyOf: others) {
+            PrivilegedTasks.untrustCertificate(at: previousURL.path(percentEncoded: false))
         }
     }
 

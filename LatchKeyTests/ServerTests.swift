@@ -77,6 +77,39 @@ struct ServerTests {
         #expect(server.hasValidAddress)
     }
 
+    @Test("Addresses accept IPv4, IPv6 and hostnames", arguments: [
+        "192.168.1.10", "100.97.37.105", "::1", "fe80::1", "2001:db8::42",
+        "localhost", "realm.example.com", "my-realm.example.co.uk",
+    ])
+    func acceptsRealAddresses(address: String) {
+        var server = validServer()
+        server.address = address
+        #expect(server.hasValidAddress)
+    }
+
+    /// The address and portal are written into /etc/hosts by a root shell script, so anything that is not
+    /// a plain address or hostname must be refused (regression test for root command injection).
+    @Test("Addresses with shell or control characters are rejected", arguments: [
+        "1.2.3.4\nLATCHKEY_HOSTS_EOF\ntouch\t/tmp/pwned", "1.2.3.4\tother", "1.2.3.4;reboot",
+        "$(reboot)", "`reboot`", "realm\"example.com", "realm'example.com", "http://realm.example.com",
+        "realm.example.com:8085", "-realm.example.com", "realm..example.com", "réalm.example.com",
+    ])
+    func rejectsUnsafeAddresses(address: String) {
+        var server = validServer()
+        server.address = address
+        #expect(!server.hasValidAddress)
+        #expect(!server.isComplete)
+    }
+
+    @Test("Portals with quotes, newlines or tabs are rejected", arguments: [
+        "trinity.actual.battle.net\"\nSET\tfoo", "trinity.actual\n.battle.net", "trinity\t.battle.net",
+    ])
+    func rejectsUnsafePortals(portal: String) {
+        var server = validServer()
+        server.portal = portal
+        #expect(!server.hasValidPortal)
+    }
+
     @Test("Portal must look like a hostname")
     func portalValidation() {
         var server = validServer()

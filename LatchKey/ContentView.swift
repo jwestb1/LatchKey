@@ -35,6 +35,19 @@ struct ContentView: View {
         } message: { _ in
             Text("This removes the server and its stored certificate from LatchKey. If the game is currently pointed at this server, you may be asked for your password to undo that.")
         }
+        .alert("Server List Problem", isPresented: hasStoreError) {
+            Button("OK") { model.store.clearError() }
+        } message: {
+            Text(model.store.lastError ?? "")
+        }
+    }
+
+    /// Shows the store's load or save error, if any, until the user dismisses it.
+    private var hasStoreError: Binding<Bool> {
+        Binding(
+            get: { model.store.lastError != nil },
+            set: { if !$0 { model.store.clearError() } }
+        )
     }
 
     private var isConfirmingDeletion: Binding<Bool> {

@@ -18,6 +18,8 @@ struct ServerEditorView: View {
 
     @State private var server: Server
     @State private var pickedCertificateURL: URL?
+    /// The user's confirmation for a CA that is not limited to the game's domain.
+    @State private var acknowledgedCertificateRisk = false
     @State private var isPickingCertificate = false
     @State private var importError: String?
 
@@ -74,6 +76,13 @@ struct ServerEditorView: View {
                         Text(certificateLabel).foregroundStyle(.secondary)
                     }
                     Button("Choose Certificate…") { isPickingCertificate = true }
+                    if let pickedCertificateURL {
+                        CertificateScopeNotice(
+                            certificateURL: pickedCertificateURL,
+                            portal: server.portal,
+                            acknowledgedRisk: $acknowledgedCertificateRisk
+                        )
+                    }
                 }
 
                 Section("Notes") {
@@ -89,7 +98,7 @@ struct ServerEditorView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }
-                        .disabled(!server.isComplete)
+                        .disabled(!server.isComplete || !certificateAllowed)
                 }
             }
             .fileImporter(
@@ -100,6 +109,7 @@ struct ServerEditorView: View {
                     pickedCertificateURL = url
                 }
             }
+            .onChange(of: pickedCertificateURL) { acknowledgedCertificateRisk = false }
             .alert("Could Not Add Certificate", isPresented: .constant(importError != nil)) {
                 Button("OK") { importError = nil }
             } message: {
@@ -113,6 +123,13 @@ struct ServerEditorView: View {
         [UTType(filenameExtension: "pem"), UTType(filenameExtension: "crt"),
          UTType(filenameExtension: "cer"), .x509Certificate, .data]
             .compactMap { $0 }
+    }
+
+    /// No newly picked certificate, or one that is limited to the game's domain or explicitly accepted.
+    private var certificateAllowed: Bool {
+        CertificateScopeNotice.allowsSaving(
+            pickedCertificateURL, portal: server.portal, acknowledgedRisk: acknowledgedCertificateRisk
+        )
     }
 
     private var certificateLabel: String {

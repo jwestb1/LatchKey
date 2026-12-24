@@ -104,4 +104,47 @@ struct ServerStoreTests {
         store.add(sampleServer(name: "Third"))
         #expect(store.servers.map(\.name) == ["First", "Second", "Third"])
     }
+
+    private func removeFileAndBackups(_ url: URL) {
+        let folder = url.deletingLastPathComponent()
+        try? FileManager.default.removeItem(at: url)
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
+        where name.hasPrefix(url.lastPathComponent + ".unreadable-") {
+            try? FileManager.default.removeItem(at: folder.appending(path: name))
+        }
+    }
+
+    /// Regression test: an unreadable list used to be silently overwritten by the next save.
+    @Test("An unreadable server list is backed up before anything overwrites it")
+    func backsUpUnreadableFile() throws {
+        let url = tempFileURL()
+        let original = Data("[{\"id\":\"not-a-uuid\",\"name\":\"My important server\"}]".utf8)
+        try original.write(to: url)
+        let folder = url.deletingLastPathComponent()
+        defer { removeFileAndBackups(url) }
+
+        let store = ServerStore(fileURL: url)
+        #expect(store.servers.isEmpty)
+        let error = try #require(store.lastError)
+        #expect(error.contains(".unreadable-"))
+
+        store.add(sampleServer(name: "New"))
+
+        let backups = try FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))
+            .filter { $0.hasPrefix(url.lastPathComponent + ".unreadable-") }
+        #expect(backups.count == 1)
+        let backup = try #require(backups.first)
+        #expect(try Data(contentsOf: folder.appending(path: backup)) == original)
+    }
+
+    @Test("Dismissing the error clears it")
+    func clearsError() throws {
+        let url = tempFileURL()
+        try Data("garbage".utf8).write(to: url)
+        defer { removeFileAndBackups(url) }
+        let store = ServerStore(fileURL: url)
+        #expect(store.lastError != nil)
+        store.clearError()
+        #expect(store.lastError == nil)
+    }
 }
