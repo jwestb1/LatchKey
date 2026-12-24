@@ -35,16 +35,27 @@ enum ClientPatcher {
         let source = install.originalClientApp
         let destination = install.patchedClientApp
 
-        try await Task.detached(priority: .userInitiated) {
-            // Start from a clean copy so a previous, differently-signed copy never lingers.
-            if fileManager.fileExists(atPath: destination.path(percentEncoded: false)) {
-                try fileManager.removeItem(at: destination)
-            }
-            try fileManager.copyItem(at: source, to: destination)
+        // Built under a temporary name and renamed into place only once signed, so a copy interrupted by a
+        // crash or a full disk is never mistaken for a ready client (readiness only compares the build).
+        let staging = destination.deletingLastPathComponent()
+            .appending(path: destination.lastPathComponent + ".partial", directoryHint: .isDirectory)
 
-            let path = destination.path(percentEncoded: false)
-            try ProcessRunner.runChecked("/usr/bin/xattr", ["-cr", path])
-            try ProcessRunner.runChecked("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", path])
+        try await Task.detached(priority: .userInitiated) {
+            for leftover in [staging, destination]
+            where fileManager.fileExists(atPath: leftover.path(percentEncoded: false)) {
+                try fileManager.removeItem(at: leftover)
+            }
+            try fileManager.copyItem(at: source, to: staging)
+
+            do {
+                let path = staging.path(percentEncoded: false)
+                try ProcessRunner.runChecked("/usr/bin/xattr", ["-cr", path])
+                try ProcessRunner.runChecked("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", path])
+                try fileManager.moveItem(at: staging, to: destination)
+            } catch {
+                try? fileManager.removeItem(at: staging)
+                throw error
+            }
         }.value
     }
 }
