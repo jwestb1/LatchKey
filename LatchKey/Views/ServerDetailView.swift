@@ -289,7 +289,7 @@ struct ServerDetailView: View {
             defer { isLaunching = false; launchStatus = nil }
             do {
                 // Build or rebuild the injectable client copy when it is missing or out of date.
-                if !ClientPatcher.isPrepared(install: install) {
+                if !install.isPatchedClientUpToDate {
                     launchStatus = "Preparing client…"
                     try await ClientPatcher.prepareClient(install: install)
                 }

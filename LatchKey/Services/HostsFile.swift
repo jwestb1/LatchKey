@@ -34,42 +34,38 @@ nonisolated enum HostsFile {
 
     /// Returns `hosts` with LatchKey's block removed and nothing else changed.
     static func removingBlock(from hosts: String) -> String {
-        let lines = hosts.components(separatedBy: "\n")
-        var result: [String] = []
-        var insideBlock = false
-        for line in lines {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed == beginMarker {
-                insideBlock = true
-                continue
-            }
-            if trimmed == endMarker {
-                insideBlock = false
-                continue
-            }
-            if !insideBlock {
-                result.append(line)
-            }
-        }
+        var result = partition(hosts).outside
         // Collapse the trailing blank lines our removal may leave behind, then restore one newline.
-        while result.last == "" { result.removeLast() }
+        while result.last?.trimmingCharacters(in: .whitespacesAndNewlines) == "" { result.removeLast() }
         return result.isEmpty ? "" : result.joined(separator: "\n") + "\n"
     }
 
     /// Whether the file already maps exactly `portal` to `address` inside the LatchKey block, so no
     /// administrator prompt is needed before launching.
     static func alreadyMaps(address: String, portal: String, in hosts: String) -> Bool {
+        partition(hosts).inside.contains { line in
+            let fields = line.split(whereSeparator: \.isWhitespace).map(String.init)
+            return fields.count >= 2 && fields[0] == address && fields[1] == portal
+        }
+    }
+
+    /// Splits the file into the lines outside LatchKey's block (kept exactly as they were) and the lines
+    /// inside it, dropping the marker lines themselves.
+    ///
+    /// Markers are matched ignoring surrounding whitespace and a trailing carriage return, so a hosts file
+    /// with Windows line endings is still recognised instead of gaining a second block.
+    private static func partition(_ hosts: String) -> (outside: [String], inside: [String]) {
+        var outside: [String] = []
+        var inside: [String] = []
         var insideBlock = false
         for line in hosts.components(separatedBy: "\n") {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed == beginMarker { insideBlock = true; continue }
-            if trimmed == endMarker { insideBlock = false; continue }
-            guard insideBlock else { continue }
-            let fields = trimmed.split(whereSeparator: \.isWhitespace).map(String.init)
-            if fields.count >= 2, fields[0] == address, fields[1] == portal {
-                return true
+            switch line.trimmingCharacters(in: .whitespacesAndNewlines) {
+            case beginMarker: insideBlock = true
+            case endMarker: insideBlock = false
+            default:
+                if insideBlock { inside.append(line) } else { outside.append(line) }
             }
         }
-        return false
+        return (outside, inside)
     }
 }

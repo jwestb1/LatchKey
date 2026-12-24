@@ -4,7 +4,6 @@
 //
 
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// A step-by-step sheet that walks a new user through adding a server with Back and Next buttons.
 ///
@@ -52,7 +51,7 @@ struct AddServerWizardView: View {
             footer
         }
         .frame(minWidth: 520, minHeight: 480)
-        .fileImporter(isPresented: $isPickingCertificate, allowedContentTypes: certificateTypes) { result in
+        .fileImporter(isPresented: $isPickingCertificate, allowedContentTypes: CertificateImporter.pickableTypes) { result in
             if case .success(let url) = result {
                 certificateURL = url
             }
@@ -124,8 +123,7 @@ struct AddServerWizardView: View {
     private var addressStep: some View {
         Group {
             Section {
-                TextField("Address", text: $server.address, prompt: Text("192.168.1.50 or realm.example.com"))
-                    .autocorrectionDisabled()
+                ServerAddressField(server: $server, title: "Address", prompt: Text("192.168.1.50 or realm.example.com"))
                     .onChange(of: server.address) { portResults = [] }
             } footer: {
                 Text("The IP address or hostname your server admin gave you. Don't include \"http://\" or a port number.")
@@ -204,21 +202,7 @@ struct AddServerWizardView: View {
 
             if !useStandardSettings {
                 Section("Custom Settings") {
-                    TextField("Portal", text: $server.portal)
-                        .autocorrectionDisabled()
-                    if !server.hasValidPortal {
-                        warning("The portal must be a hostname the server certificate covers.")
-                    }
-                    TextField("Public key (64 hex)", text: $server.publicKey, axis: .vertical)
-                        .autocorrectionDisabled()
-                        .font(.body.monospaced())
-                    if !server.hasValidPublicKey {
-                        warning("The public key must be 64 hexadecimal characters.")
-                    }
-                    Stepper("Region group: \(server.regionGroup)", value: $server.regionGroup, in: 2...12)
-                    if !server.hasValidRegionGroup {
-                        warning("Region group must be 2–12 and not 9.")
-                    }
+                    ServerConnectionFields(server: $server)
                 }
             }
         }
@@ -272,18 +256,6 @@ struct AddServerWizardView: View {
         server.portal = Server.defaultPortal
         server.publicKey = Server.trinityCorePublicKey
         server.regionGroup = Server.defaultRegionGroup
-    }
-
-    private func warning(_ message: String) -> some View {
-        Label(message, systemImage: "exclamationmark.triangle")
-            .font(.caption)
-            .foregroundStyle(.secondary)
-    }
-
-    private var certificateTypes: [UTType] {
-        [UTType(filenameExtension: "pem"), UTType(filenameExtension: "crt"),
-         UTType(filenameExtension: "cer"), .x509Certificate, .data]
-            .compactMap { $0 }
     }
 
     private func checkPorts() async {

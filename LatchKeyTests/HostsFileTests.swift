@@ -63,4 +63,29 @@ struct HostsFileTests {
         // No run-together line between the user's content and our marker.
         #expect(!result.contains("localhost# LatchKey"))
     }
+
+    /// Regression test: markers followed by "\r" were not recognised, so applying a server added a
+    /// second block instead of replacing the first.
+    @Test("A hosts file with Windows line endings gets its block replaced, not duplicated")
+    func handlesCRLF() {
+        let crlf = "127.0.0.1\tlocalhost\r\n# LatchKey start\r\n1.1.1.1\ttrinity.actual.battle.net\r\n# LatchKey end\r\n"
+        #expect(HostsFile.alreadyMaps(address: "1.1.1.1", portal: "trinity.actual.battle.net", in: crlf))
+        let result = HostsFile.applying(address: "2.2.2.2", portal: "trinity.actual.battle.net", to: crlf)
+        #expect(result.components(separatedBy: HostsFile.beginMarker).count == 2)
+        #expect(!result.contains("1.1.1.1"))
+        #expect(result.contains("127.0.0.1\tlocalhost"))
+    }
+
+    @Test("Indented markers are still recognised")
+    func handlesIndentedMarkers() {
+        let hosts = "127.0.0.1\tlocalhost\n  # LatchKey start\n1.1.1.1\ttrinity.actual.battle.net\n\t# LatchKey end\n"
+        #expect(HostsFile.alreadyMaps(address: "1.1.1.1", portal: "trinity.actual.battle.net", in: hosts))
+        #expect(HostsFile.removingBlock(from: hosts) == "127.0.0.1\tlocalhost\n")
+    }
+
+    @Test("A mapping outside the LatchKey block does not count")
+    func ignoresMappingOutsideBlock() {
+        let hosts = "1.1.1.1\ttrinity.actual.battle.net\n"
+        #expect(!HostsFile.alreadyMaps(address: "1.1.1.1", portal: "trinity.actual.battle.net", in: hosts))
+    }
 }

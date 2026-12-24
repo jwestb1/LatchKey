@@ -86,4 +86,21 @@ struct WTFConfigTests {
     func emptyRendersEmpty() {
         #expect(WTFConfig().text.isEmpty)
     }
+
+    @Test("A value containing a quote is read up to the closing quote")
+    func readsValueWithInnerQuote() {
+        let config = WTFConfig(text: "SET motd \"say \"hi\"\"\n")
+        #expect(config.value(for: "motd") == "say \"hi\"")
+    }
+
+    @Test("Setting the portal keeps every other line of a real-looking config")
+    func setPortalRoundTrip() {
+        var config = WTFConfig(text: sample + "\n")
+        config.set("portal", to: "trinity.actual.battle.net")
+        #expect(config.text == """
+        SET portal "trinity.actual.battle.net"
+        SET accountName "player@example.com"
+        SET graphicsQuality "6"
+        """ + "\n")
+    }
 }

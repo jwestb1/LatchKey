@@ -4,15 +4,9 @@
 //
 
 import SwiftUI
-import UniformTypeIdentifiers
 
-/// The add/edit sheet for a server.
+/// The Edit sheet for a saved server. New servers are added with `AddServerWizardView`.
 struct ServerEditorView: View {
-    enum Mode {
-        case add
-        case edit(Server)
-    }
-
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
 
@@ -23,17 +17,8 @@ struct ServerEditorView: View {
     @State private var isPickingCertificate = false
     @State private var importError: String?
 
-    private let isEditing: Bool
-
-    init(mode: Mode) {
-        switch mode {
-        case .add:
-            _server = State(initialValue: Server())
-            isEditing = false
-        case .edit(let existing):
-            _server = State(initialValue: existing)
-            isEditing = true
-        }
+    init(server: Server) {
+        _server = State(initialValue: server)
     }
 
     var body: some View {
@@ -41,34 +26,11 @@ struct ServerEditorView: View {
             Form {
                 Section("Server") {
                     TextField("Name", text: $server.name)
-                    TextField("Address (IP or host)", text: $server.address)
-                        .autocorrectionDisabled()
-                    TextField("Portal", text: $server.portal)
-                        .autocorrectionDisabled()
-                    if !server.hasValidPortal {
-                        Label("The portal must be a hostname the server certificate covers.",
-                              systemImage: "exclamationmark.triangle")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                    ServerAddressField(server: $server)
                 }
 
-                Section("Encryption") {
-                    TextField("Public key (64 hex)", text: $server.publicKey, axis: .vertical)
-                        .autocorrectionDisabled()
-                        .font(.body.monospaced())
-                    if !server.hasValidPublicKey {
-                        Label("The public key must be 64 hexadecimal characters.",
-                              systemImage: "exclamationmark.triangle")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Stepper("Region group: \(server.regionGroup)", value: $server.regionGroup, in: 2...12)
-                    if !server.hasValidRegionGroup {
-                        Label("Region group must be 2–12 and not 9.", systemImage: "exclamationmark.triangle")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                Section("Connection") {
+                    ServerConnectionFields(server: $server)
                 }
 
                 Section("Certificate Authority") {
@@ -91,7 +53,7 @@ struct ServerEditorView: View {
                 }
             }
             .formStyle(.grouped)
-            .navigationTitle(isEditing ? "Edit Server" : "Add Server")
+            .navigationTitle("Edit Server")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -103,7 +65,7 @@ struct ServerEditorView: View {
             }
             .fileImporter(
                 isPresented: $isPickingCertificate,
-                allowedContentTypes: certificateTypes
+                allowedContentTypes: CertificateImporter.pickableTypes
             ) { result in
                 if case .success(let url) = result {
                     pickedCertificateURL = url
@@ -117,12 +79,6 @@ struct ServerEditorView: View {
             }
         }
         .frame(minWidth: 460, minHeight: 560)
-    }
-
-    private var certificateTypes: [UTType] {
-        [UTType(filenameExtension: "pem"), UTType(filenameExtension: "crt"),
-         UTType(filenameExtension: "cer"), .x509Certificate, .data]
-            .compactMap { $0 }
     }
 
     /// No newly picked certificate, or one that is limited to the game's domain or explicitly accepted.
@@ -142,7 +98,7 @@ struct ServerEditorView: View {
     private func save() {
         Task {
             do {
-                try await model.saveServer(server, certificateURL: pickedCertificateURL, isNew: !isEditing)
+                try await model.saveServer(server, certificateURL: pickedCertificateURL, isNew: false)
                 dismiss()
             } catch {
                 importError = error.localizedDescription
@@ -152,6 +108,6 @@ struct ServerEditorView: View {
 }
 
 #Preview {
-    ServerEditorView(mode: .add)
+    ServerEditorView(server: Server(name: "Preview Realm", address: "192.168.1.50"))
         .environment(AppModel(store: ServerStore(fileURL: URL(filePath: "/tmp/latchkey-preview.json"))))
 }
