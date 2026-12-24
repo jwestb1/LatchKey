@@ -44,7 +44,9 @@ enum PortChecker {
             group.addTask {
                 await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
                     // `resume` must run exactly once; this guard enforces it across the state handler
-                    // and the timeout task racing each other.
+                    // and the timeout task racing each other. The connection is cancelled in exactly one
+                    // place, after the group finishes, so the Network framework never logs a redundant
+                    // "already cancelled" cancel.
                     let resumed = OSAllocatedUnfairLock(initialState: false)
                     @Sendable func finish(_ value: Bool) {
                         let shouldResume = resumed.withLock { done -> Bool in
@@ -53,7 +55,6 @@ enum PortChecker {
                             return true
                         }
                         if shouldResume {
-                            connection.cancel()
                             continuation.resume(returning: value)
                         }
                     }
@@ -75,7 +76,8 @@ enum PortChecker {
                 return false
             }
 
-            // The first task to finish wins; cancel the rest and tear the connection down.
+            // The first task to finish wins; cancel the rest and tear the connection down. On a
+            // timeout this cancel moves the connection to `.cancelled`, which resumes the waiting task.
             let result = await group.next() ?? false
             group.cancelAll()
             connection.cancel()

@@ -12,6 +12,8 @@ struct ContentView: View {
     @State private var editorServer: Server?
     @State private var isAddingServer = false
     @State private var serverPendingDeletion: Server?
+    /// Shown when a server was deleted but something it set up could not be undone.
+    @State private var deletionWarning: String?
 
     var body: some View {
         NavigationSplitView {
@@ -30,16 +32,30 @@ struct ContentView: View {
             isPresented: isConfirmingDeletion,
             presenting: serverPendingDeletion
         ) { server in
-            Button("Delete Server", role: .destructive) { Task { await model.deleteServer(server) } }
+            Button("Delete Server", role: .destructive) {
+                Task { deletionWarning = await model.deleteServer(server) }
+            }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text("This removes the server and its stored certificate from LatchKey. If the game is currently pointed at this server, you may be asked for your password to undo that.")
+        }
+        .alert("Server Removed", isPresented: hasDeletionWarning) {
+            Button("OK") { deletionWarning = nil }
+        } message: {
+            Text(deletionWarning ?? "")
         }
         .alert("Server List Problem", isPresented: hasStoreError) {
             Button("OK") { model.store.clearError() }
         } message: {
             Text(model.store.lastError ?? "")
         }
+    }
+
+    private var hasDeletionWarning: Binding<Bool> {
+        Binding(
+            get: { deletionWarning != nil },
+            set: { if !$0 { deletionWarning = nil } }
+        )
     }
 
     /// Shows the store's load or save error, if any, until the user dismisses it.

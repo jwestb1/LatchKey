@@ -115,6 +115,7 @@ struct AddServerWizardView: View {
     private var nameStep: some View {
         Section {
             TextField("Server name", text: $server.name, prompt: Text("My Private Realm"))
+                .accessibilityIdentifier("serverName")
         } footer: {
             Text("Any name you like. It's only shown in LatchKey so you can tell your servers apart.")
         }

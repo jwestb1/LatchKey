@@ -32,8 +32,10 @@ struct ServerAddressField: View {
     var body: some View {
         TextField(title, text: $server.address, prompt: prompt)
             .autocorrectionDisabled()
+            .accessibilityIdentifier("serverAddress")
         if !server.address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !server.hasValidAddress {
             FieldWarning("Enter an IP address or hostname only, without \"http://\", a port or spaces.")
+                .accessibilityIdentifier("serverAddressWarning")
         }
     }
 }

@@ -101,7 +101,11 @@ final class AppModel {
     ///
     /// The hosts entry is shared by every server, so it is only removed when it currently points at the
     /// server being deleted. Likewise the CA is only untrusted if no other saved server uses the same one.
-    func deleteServer(_ server: Server) async {
+    ///
+    /// Returns a message for the user when the server was removed but its hosts entry could not be (for
+    /// example because they declined the administrator prompt), or `nil` when everything was cleaned up.
+    @discardableResult
+    func deleteServer(_ server: Server) async -> String? {
         let remaining = store.servers.filter { $0.id != server.id }
 
         if let certificateURL = CertificateImporter.certificateURL(for: server),
@@ -109,15 +113,25 @@ final class AppModel {
             await PrivilegedTasks.untrustCertificate(at: certificateURL.path(percentEncoded: false))
         }
 
+        var warning: String?
         if Self.shouldRemoveHostsEntry(deleting: server, remaining: remaining, hosts: PrivilegedTasks.readHostsFile()) {
-            // Best-effort: the user may decline the administrator prompt; the server is still removed.
-            try? await PrivilegedTasks.removeHostsEntry()
+            // The server is removed either way; the user may decline the administrator prompt.
+            do {
+                try await PrivilegedTasks.removeHostsEntry()
+            } catch {
+                warning = Self.hostsEntryLeftBehindMessage(serverName: server.name, reason: error)
+            }
         }
 
         store.delete(server)
         if selectedServerID == server.id {
             selectedServerID = store.servers.first?.id
         }
+        return warning
+    }
+
+    static func hostsEntryLeftBehindMessage(serverName: String, reason: Error) -> String {
+        "\"\(serverName)\" was removed, but the hosts file still sends the game's portal to its address (\(reason.localizedDescription)) Playing another server replaces the entry, or delete the \"# LatchKey\" lines from /etc/hosts yourself."
     }
 
     /// Whether deleting `server` should clear LatchKey's hosts block: only when the block maps this
