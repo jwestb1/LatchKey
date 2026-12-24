@@ -19,7 +19,7 @@ To join a ForeverCore server, the client needs six things. LatchKey handles each
 |---|-------------|---------------------|
 | 1 | Connect to the cvar `portal`, which TLS forces to be `trinity.actual.battle.net` | Writes a separate `LatchKey.wtf` and launches with `-config`, so your own `Config.wtf` is never modified |
 | 2 | That hostname must resolve to the server | A marked `# LatchKey` block in `/etc/hosts` (one admin prompt), removed on cleanup |
-| 3 | The client must trust the server's CA | Trusts the root CA in your **login** keychain, for TLS only, via the native trust dialog. Warns and asks for confirmation if the CA is not limited to the portal's domain |
+| 3 | The client must trust the server's CA | Trusts the root CA in your **login** keychain via the native trust dialog. Warns and asks for confirmation if the CA is not limited to the portal's domain |
 | 4 | The client must accept the server's Ed25519 key | Replaces the key of the chosen region group in the client's in-memory key store |
 | 5 | The server must accept the client build | Shown in the UI; configured server-side (`auth.build_info` + `Realm.AlsoAcceptBuilds`) |
 | 6 | Ports open (1119 bnet, 8081 login, 8085 world) | Reachability check in the UI |
@@ -67,7 +67,7 @@ Deleting a server removes its hosts entry and untrusts its CA.
 ## What it changes on your Mac (all reversible)
 
 - A single `/etc/hosts` line mapping the portal hostname to your server.
-- The server's root CA trusted in your **login** keychain, for TLS (SSL) only. The CA should be
+- The server's root CA trusted in your **login** keychain. The CA should be
   name-constrained to `actual.battle.net`, so it cannot vouch for any other domain; LatchKey checks this
   when you add the certificate and asks you to confirm before accepting one that is not.
 - A separate ad-hoc re-signed client copy in `_forever_`. Your retail install is untouched.

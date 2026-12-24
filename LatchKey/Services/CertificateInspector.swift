@@ -39,9 +39,10 @@ nonisolated enum CertificateInspector {
     /// The user's current trust setting for a CA.
     enum TrustState: Equatable {
         case notTrusted
-        /// Trusted, and only for TLS (the setting LatchKey creates).
-        case trustedForTLS
-        /// Trusted for every purpose, as older LatchKey versions did. Re-trusting narrows it to TLS.
+        /// Trusted only under the SSL policy. LatchKey briefly created this setting, but the game does not
+        /// honour it, so Play replaces it with full trust.
+        case trustedForSSLOnly
+        /// Trusted as a root for every purpose: the setting the game needs.
         case trustedBroadly
     }
 
@@ -105,8 +106,8 @@ nonisolated enum CertificateInspector {
     /// Classifies permitted DNS names against the portal.
     ///
     /// Every permitted name must cover the portal and have at least two labels (`battle.net`, not
-    /// `net`). Note that DNS constraints do not restrict IP-address certificates; the TLS-only trust
-    /// setting is what limits the remaining exposure.
+    /// `net`). Note that DNS constraints do not restrict IP-address certificates, so a constrained CA
+    /// could still vouch for a site reached by bare IP address.
     static func scope(permittedDNSNames names: [String], portal: String) -> Scope {
         guard !names.isEmpty else { return .unrestricted }
         let portal = portal.lowercased()
@@ -146,7 +147,7 @@ nonisolated enum CertificateInspector {
             let properties = SecPolicyCopyProperties(policy) as? [String: Any]
             return (properties?[kSecPolicyOid as String] as? String) == (kSecPolicyAppleSSL as String)
         }
-        return onlySSL ? .trustedForTLS : .trustedBroadly
+        return onlySSL ? .trustedForSSLOnly : .trustedBroadly
     }
 
     static func trustState(at url: URL) -> TrustState {

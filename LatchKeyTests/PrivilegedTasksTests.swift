@@ -65,4 +65,13 @@ struct PrivilegedTasksTests {
             try await PrivilegedTasks.applyHostsEntry(address: "1.2.3.4", portal: "evil\"portal.net")
         }
     }
+
+    /// Regression test: a `-p ssl` (TLS-only) trust setting made the game reject the server certificate
+    /// with ERROR_DENIED, because the game does not evaluate it under Apple's SSL policy.
+    @Test("CA trust is a root trust with no policy constraint")
+    func trustHasNoPolicyConstraint() {
+        let arguments = PrivilegedTasks.trustArguments(keychain: "/tmp/login.keychain-db", certificatePath: "/tmp/ca.pem")
+        #expect(arguments == ["add-trusted-cert", "-r", "trustRoot", "-k", "/tmp/login.keychain-db", "/tmp/ca.pem"])
+        #expect(!arguments.contains("-p"))
+    }
 }

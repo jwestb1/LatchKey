@@ -53,7 +53,7 @@ struct CertificateScopeNotice: View {
     }
 
     private static func warning(for scope: CertificateInspector.Scope) -> String {
-        let risk = "Whoever holds its private key could impersonate websites you visit. LatchKey trusts it for secure connections only, but only continue if you trust the server's admin."
+        let risk = "Whoever holds its private key could impersonate websites you visit. Only continue if you trust the server's admin."
         switch scope {
         case .tooBroad(let names):
             return "This certificate also covers \(names.joined(separator: ", ")), beyond the game's domain. \(risk)"
