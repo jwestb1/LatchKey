@@ -64,10 +64,14 @@ nonisolated enum PrivilegedTasks {
 
     // MARK: - Certificate trust (login keychain, native trust dialog)
 
-    /// Trusts a CA certificate as a root in the user's login keychain, for TLS server authentication only.
+    /// Trusts a CA certificate as a root in the user's login keychain. Re-running it replaces any earlier
+    /// trust setting for the same certificate.
     ///
-    /// `-p ssl` limits the trust setting to the SSL policy, so the CA cannot be used to vouch for code
-    /// signing, email or other purposes. Re-running it replaces any earlier, broader trust setting.
+    /// The trust deliberately has no policy constraint. A `-p ssl` (TLS-only) setting was tried and broke
+    /// login: the game does not evaluate the server with Apple's SSL policy, so an SSL-only setting never
+    /// applies and the root looks untrusted (and private-server certificates often exceed the SSL policy's
+    /// validity limit anyway). The real safeguard is the name-constraint check in `CertificateInspector`,
+    /// which limits what the CA can vouch for and asks the user to confirm a CA that is not limited.
     ///
     /// This is deliberately not wrapped in `osascript`: `security add-trusted-cert` changes the user's
     /// trust settings, which macOS confirms with its own SecurityAgent dialog. That dialog can only
@@ -77,15 +81,17 @@ nonisolated enum PrivilegedTasks {
     static func trustCertificate(at path: String) async throws {
         let keychain = loginKeychainPath
         let result = try await inBackground {
-            try ProcessRunner.run(
-                "/usr/bin/security",
-                ["add-trusted-cert", "-r", "trustRoot", "-p", "ssl", "-k", keychain, path]
-            )
+            try ProcessRunner.run("/usr/bin/security", trustArguments(keychain: keychain, certificatePath: path))
         }
         if result.status != 0 {
             if result.status == 128 { throw TaskError.cancelled } // user dismissed the trust dialog
             throw TaskError.scriptFailed(result.output.isEmpty ? "Could not trust the certificate." : result.output)
         }
+    }
+
+    /// Arguments for `security add-trusted-cert`: a root trust with no policy constraint (see above).
+    static func trustArguments(keychain: String, certificatePath: String) -> [String] {
+        ["add-trusted-cert", "-r", "trustRoot", "-k", keychain, certificatePath]
     }
 
     /// Stops trusting a CA certificate. Best-effort; used when a server is deleted or its CA replaced.

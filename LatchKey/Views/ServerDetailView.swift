@@ -300,10 +300,11 @@ struct ServerDetailView: View {
                     try await PrivilegedTasks.applyHostsEntry(address: server.address, portal: server.portal)
                 }
 
-                // Trust the CA for TLS only (login keychain, native dialog). Skipped when it already is;
-                // a CA trusted for everything by an older LatchKey is narrowed to TLS here.
+                // Trust the CA as a root (login keychain, native dialog). Skipped when it already is; an
+                // SSL-only setting left by an earlier LatchKey build is widened here, since the game
+                // ignores it.
                 if let certificateURL = CertificateImporter.certificateURL(for: server),
-                   CertificateInspector.trustState(at: certificateURL) != .trustedForTLS {
+                   CertificateInspector.trustState(at: certificateURL) != .trustedBroadly {
                     launchStatus = "Trusting certificate…"
                     try await PrivilegedTasks.trustCertificate(at: certificateURL.path(percentEncoded: false))
                 }
