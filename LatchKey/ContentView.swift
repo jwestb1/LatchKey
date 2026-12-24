@@ -30,7 +30,7 @@ struct ContentView: View {
             isPresented: isConfirmingDeletion,
             presenting: serverPendingDeletion
         ) { server in
-            Button("Delete Server", role: .destructive) { model.deleteServer(server) }
+            Button("Delete Server", role: .destructive) { Task { await model.deleteServer(server) } }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text("This removes the server and its stored certificate from LatchKey. If the game is currently pointed at this server, you may be asked for your password to undo that.")

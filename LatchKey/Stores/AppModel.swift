@@ -48,7 +48,7 @@ final class AppModel {
     /// Saves a new or edited server, first copying a newly chosen CA certificate into LatchKey's storage.
     ///
     /// Shared by the guided Add Server flow and the Edit sheet so both store servers the same way.
-    func saveServer(_ server: Server, certificateURL: URL?, isNew: Bool) throws {
+    func saveServer(_ server: Server, certificateURL: URL?, isNew: Bool) async throws {
         var server = server
         server.name = server.name.trimmingCharacters(in: .whitespacesAndNewlines)
         server.address = server.address.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -64,7 +64,7 @@ final class AppModel {
 
             let previous = isNew ? nil : store.server(withID: server.id)
             let previousURL = previous.flatMap(CertificateImporter.certificateURL(for:))
-            retirePreviousCertificate(at: previousURL, replacedBy: certificateURL, for: server.id)
+            await retirePreviousCertificate(at: previousURL, replacedBy: certificateURL, for: server.id)
 
             server.certificateFileName = try CertificateImporter.importCertificate(
                 from: certificateURL, forServerID: server.id
@@ -86,14 +86,14 @@ final class AppModel {
 
     /// When a server's CA is replaced by a different one, stops trusting the old CA unless another saved
     /// server still uses it. Runs before the import, while the old file is still on disk to untrust.
-    private func retirePreviousCertificate(at previousURL: URL?, replacedBy newURL: URL, for serverID: Server.ID) {
+    private func retirePreviousCertificate(at previousURL: URL?, replacedBy newURL: URL, for serverID: Server.ID) async {
         guard let previousURL,
               let previousData = try? Data(contentsOf: previousURL),
               previousData != (try? Data(contentsOf: newURL))
         else { return }
         let others = store.servers.filter { $0.id != serverID }
         if !Self.certificate(at: previousURL, isUsedByAnyOf: others) {
-            PrivilegedTasks.untrustCertificate(at: previousURL.path(percentEncoded: false))
+            await PrivilegedTasks.untrustCertificate(at: previousURL.path(percentEncoded: false))
         }
     }
 
@@ -101,17 +101,17 @@ final class AppModel {
     ///
     /// The hosts entry is shared by every server, so it is only removed when it currently points at the
     /// server being deleted. Likewise the CA is only untrusted if no other saved server uses the same one.
-    func deleteServer(_ server: Server) {
+    func deleteServer(_ server: Server) async {
         let remaining = store.servers.filter { $0.id != server.id }
 
         if let certificateURL = CertificateImporter.certificateURL(for: server),
            !Self.certificate(at: certificateURL, isUsedByAnyOf: remaining) {
-            PrivilegedTasks.untrustCertificate(at: certificateURL.path(percentEncoded: false))
+            await PrivilegedTasks.untrustCertificate(at: certificateURL.path(percentEncoded: false))
         }
 
         if Self.shouldRemoveHostsEntry(deleting: server, remaining: remaining, hosts: PrivilegedTasks.readHostsFile()) {
             // Best-effort: the user may decline the administrator prompt; the server is still removed.
-            try? PrivilegedTasks.removeHostsEntry()
+            try? await PrivilegedTasks.removeHostsEntry()
         }
 
         store.delete(server)

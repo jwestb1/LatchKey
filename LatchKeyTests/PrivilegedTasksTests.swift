@@ -57,12 +57,12 @@ struct PrivilegedTasksTests {
     }
 
     @Test("Invalid addresses are refused before any root script runs")
-    func refusesInvalidEntry() {
-        #expect(throws: PrivilegedTasks.TaskError.self) {
-            try PrivilegedTasks.applyHostsEntry(address: "1.2.3.4\ntouch /tmp/x", portal: Server.defaultPortal)
+    func refusesInvalidEntry() async {
+        await #expect(throws: PrivilegedTasks.TaskError.self) {
+            try await PrivilegedTasks.applyHostsEntry(address: "1.2.3.4\ntouch /tmp/x", portal: Server.defaultPortal)
         }
-        #expect(throws: PrivilegedTasks.TaskError.self) {
-            try PrivilegedTasks.applyHostsEntry(address: "1.2.3.4", portal: "evil\"portal.net")
+        await #expect(throws: PrivilegedTasks.TaskError.self) {
+            try await PrivilegedTasks.applyHostsEntry(address: "1.2.3.4", portal: "evil\"portal.net")
         }
     }
 }

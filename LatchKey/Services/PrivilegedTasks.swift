@@ -7,7 +7,10 @@ import Foundation
 
 /// Changes to the system that need the user's approval: editing `/etc/hosts` (administrator password via
 /// `osascript`) and trusting a server's CA in the login keychain (macOS's own trust dialog).
-enum PrivilegedTasks {
+///
+/// Each of these waits for the user to answer a system dialog, so the public operations are `async` and
+/// do their blocking work on a background thread; calling them never freezes LatchKey's window.
+nonisolated enum PrivilegedTasks {
     enum TaskError: LocalizedError {
         case cancelled
         case scriptFailed(String)
@@ -39,20 +42,24 @@ enum PrivilegedTasks {
     // MARK: - Hosts (needs administrator rights)
 
     /// Points `/etc/hosts` at a server. Shows one password prompt.
-    static func applyHostsEntry(address: String, portal: String) throws {
+    static func applyHostsEntry(address: String, portal: String) async throws {
         // Checked again here, right before running as root, so a hand-edited servers.json cannot smuggle
         // shell syntax into the script even if it bypassed the editor's validation.
         guard Server.isIPAddress(address) || Server.isHostname(address),
               portal.contains("."), Server.isHostname(portal)
         else { throw TaskError.invalidHostsEntry }
-        let newHosts = HostsFile.applying(address: address, portal: portal, to: readHostsFile())
-        try runPrivileged(try writeHostsCommand(newHosts))
+        try await inBackground {
+            let newHosts = HostsFile.applying(address: address, portal: portal, to: readHostsFile())
+            try runPrivileged(try writeHostsCommand(newHosts))
+        }
     }
 
     /// Removes LatchKey's hosts block. Shows one password prompt. Used when a server is deleted.
-    static func removeHostsEntry() throws {
-        let newHosts = HostsFile.removingBlock(from: readHostsFile())
-        try runPrivileged(try writeHostsCommand(newHosts))
+    static func removeHostsEntry() async throws {
+        try await inBackground {
+            let newHosts = HostsFile.removingBlock(from: readHostsFile())
+            try runPrivileged(try writeHostsCommand(newHosts))
+        }
     }
 
     // MARK: - Certificate trust (login keychain, native trust dialog)
@@ -67,21 +74,26 @@ enum PrivilegedTasks {
     /// appear for a directly-launched command, which is why the System-keychain (`-d`) form fails with
     /// "no user interaction was possible". The dialog appears only when the trust setting actually
     /// changes, so repeat launches of an already-trusted server are silent.
-    static func trustCertificate(at path: String) throws {
+    static func trustCertificate(at path: String) async throws {
         let keychain = loginKeychainPath
-        let result = try runUnprivilegedResult(
-            "/usr/bin/security",
-            ["add-trusted-cert", "-r", "trustRoot", "-p", "ssl", "-k", keychain, path]
-        )
+        let result = try await inBackground {
+            try runUnprivilegedResult(
+                "/usr/bin/security",
+                ["add-trusted-cert", "-r", "trustRoot", "-p", "ssl", "-k", keychain, path]
+            )
+        }
         if result.status != 0 {
             if result.status == 128 { throw TaskError.cancelled } // user dismissed the trust dialog
             throw TaskError.scriptFailed(result.output.isEmpty ? "Could not trust the certificate." : result.output)
         }
     }
 
-    /// Stops trusting a CA certificate. Best-effort; used when a server is deleted.
-    static func untrustCertificate(at path: String) {
-        _ = try? runUnprivilegedResult("/usr/bin/security", ["remove-trusted-cert", path])
+    /// Stops trusting a CA certificate. Best-effort; used when a server is deleted or its CA replaced.
+    /// macOS confirms the change with its own dialog.
+    static func untrustCertificate(at path: String) async {
+        _ = try? await inBackground {
+            try runUnprivilegedResult("/usr/bin/security", ["remove-trusted-cert", path])
+        }
     }
 
     private static var loginKeychainPath: String {
@@ -119,24 +131,27 @@ enum PrivilegedTasks {
 
     // MARK: - Running
 
-    /// Runs a shell script with administrator privileges, showing a single password prompt.
+    /// Runs blocking work (a system dialog or a child process) on a background thread.
+    private static func inBackground<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+        try await Task.detached(priority: .userInitiated, operation: work).value
+    }
+
+    /// Runs a shell script as root through `osascript`, which shows the administrator password prompt.
+    ///
+    /// The script is passed as an argument (`item 1 of argv`) rather than pasted into AppleScript source,
+    /// so it needs no escaping. `osascript` is used instead of `NSAppleScript` because it is safe to run
+    /// from a background thread.
     private static func runPrivileged(_ script: String) throws {
-        let appleScript = """
-        do shell script "\(appleScriptEscaped(script))" with administrator privileges
-        """
-        var error: NSDictionary?
-        guard let scriptObject = NSAppleScript(source: appleScript) else {
-            throw TaskError.scriptFailed("Could not build the privileged script.")
-        }
-        scriptObject.executeAndReturnError(&error)
-        if let error {
-            // -128 is the standard "user cancelled" code from the authorization dialog.
-            if (error[NSAppleScript.errorNumber] as? Int) == -128 {
-                throw TaskError.cancelled
-            }
-            let message = error[NSAppleScript.errorMessage] as? String ?? "The privileged task failed."
-            throw TaskError.scriptFailed(message)
-        }
+        let result = try runUnprivilegedResult("/usr/bin/osascript", [
+            "-e", "on run argv",
+            "-e", "do shell script (item 1 of argv) with administrator privileges",
+            "-e", "end run",
+            script,
+        ])
+        guard result.status != 0 else { return }
+        // -128 is the standard "user cancelled" code from the authorization dialog.
+        if result.output.contains("(-128)") { throw TaskError.cancelled }
+        throw TaskError.scriptFailed(result.output.isEmpty ? "The privileged task failed." : result.output)
     }
 
     private static func runUnprivilegedResult(_ launchPath: String, _ arguments: [String]) throws -> (status: Int32, output: String) {
@@ -151,14 +166,5 @@ enum PrivilegedTasks {
         process.waitUntilExit()
         let output = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         return (process.terminationStatus, output)
-    }
-
-    // MARK: - Escaping
-
-    /// Escapes a shell script so it survives being embedded in an AppleScript string literal.
-    private static func appleScriptEscaped(_ value: String) -> String {
-        value
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
     }
 }

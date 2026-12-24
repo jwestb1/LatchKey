@@ -127,6 +127,8 @@ struct ServerDetailView: View {
                         ProgressView().controlSize(.small)
                         Text(launchStatus ?? "Working…")
                     }
+                } else if model.launcher.isRunning {
+                    Label("Running", systemImage: "gamecontroller.fill")
                 } else {
                     Label("Play", systemImage: "play.fill")
                 }
@@ -137,7 +139,7 @@ struct ServerDetailView: View {
         .buttonStyle(.glassProminent)
         .controlSize(.extraLarge)
         .keyboardShortcut(.return, modifiers: .command)
-        .disabled(isLaunching || !install.isValid)
+        .disabled(isLaunching || !install.isValid || model.launcher.isRunning)
     }
 
     // MARK: - Cards
@@ -295,7 +297,7 @@ struct ServerDetailView: View {
                 // Administrator prompt, only when the hosts entry is not already correct.
                 if !hostsConfigured {
                     launchStatus = "Updating hosts…"
-                    try PrivilegedTasks.applyHostsEntry(address: server.address, portal: server.portal)
+                    try await PrivilegedTasks.applyHostsEntry(address: server.address, portal: server.portal)
                 }
 
                 // Trust the CA for TLS only (login keychain, native dialog). Skipped when it already is;
@@ -303,7 +305,7 @@ struct ServerDetailView: View {
                 if let certificateURL = CertificateImporter.certificateURL(for: server),
                    CertificateInspector.trustState(at: certificateURL) != .trustedForTLS {
                     launchStatus = "Trusting certificate…"
-                    try PrivilegedTasks.trustCertificate(at: certificateURL.path(percentEncoded: false))
+                    try await PrivilegedTasks.trustCertificate(at: certificateURL.path(percentEncoded: false))
                 }
 
                 launchStatus = "Launching…"
