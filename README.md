@@ -1,5 +1,7 @@
 # LatchKey
 
+[![CI](https://github.com/jwestb1/LatchKey/actions/workflows/ci.yml/badge.svg)](https://github.com/jwestb1/LatchKey/actions/workflows/ci.yml)
+
 **A native macOS launcher for playing WoW Forever on private servers.**
 
 LatchKey points the Mac **WoW Forever** client (Classic 1.60.1, Battle.net product `wowf`) at a private
@@ -29,13 +31,27 @@ retail installation. Add a server, click **Play**, and LatchKey handles the rest
 - The **WoW Forever** client installed (by default in `/Applications/World of Warcraft`)
 - A private server running ForeverCore or a compatible TrinityCore build, plus its address and, usually,
   its CA certificate (`ca.pem` or `ca.crt`) from your server admin
-- **Xcode** to build LatchKey from source
+- **Xcode** only if you want to build LatchKey yourself
 
 ## Getting started
 
-### 1. Build
+### 1. Install
 
-Open `LatchKey.xcodeproj` in Xcode and run the **LatchKey** scheme, or build from the terminal:
+**Download (easiest):** get `LatchKey.zip` from the
+[latest release](https://github.com/jwestb1/LatchKey/releases/latest), unzip it, and move `LatchKey.app`
+to your Applications folder.
+
+LatchKey isn't notarized by Apple, so the first time you open it macOS will say it can't verify the app.
+To open it anyway:
+
+1. Open `LatchKey.app` and click **Done** in the warning.
+2. Go to **System Settings › Privacy & Security**, scroll down, and click **Open Anyway** next to the
+   message about LatchKey.
+3. Confirm with your password. After this, LatchKey opens normally.
+
+Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/LatchKey.app`
+
+**Build from source:** open `LatchKey.xcodeproj` in Xcode and run the **LatchKey** scheme, or:
 
 ```sh
 xcodebuild -scheme LatchKey -configuration Release build
