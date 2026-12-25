@@ -1,96 +1,164 @@
 # LatchKey
 
-A native macOS launcher that points the Mac **WoW Forever** client (Classic 1.60.1, Battle.net product
-`wowf`) at a private server running [ForeverCore](https://github.com/Karrz1/ForeverCore) (TrinityCore),
-without touching your retail installation.
+**A native macOS launcher for playing WoW Forever on private servers.**
 
-LatchKey keeps a separate, re-signed copy of the client, applies the server's encryption key in memory at
-launch, and manages the hosts entry and certificate trust a private realm needs — each as a reversible,
-scoped change you can undo later.
+LatchKey points the Mac **WoW Forever** client (Classic 1.60.1, Battle.net product `wowf`) at a private
+server running [ForeverCore](https://github.com/Karrz1/ForeverCore) (TrinityCore), without touching your
+retail installation. Add a server, click **Play**, and LatchKey handles the rest.
 
-> **Status:** Verified working end to end against a live ForeverCore server on macOS 27.x
-> (Apple Silicon). The client reaches the realm after the key is applied in memory.
+> [!NOTE]
+> LatchKey is an independent, community project. It is not affiliated with, endorsed by, or supported by
+> Blizzard Entertainment. It contains no Blizzard code or assets. You are responsible for how you use it.
+
+## Features
+
+- **One-click play.** Pick a server and launch. Setup happens automatically the first time.
+- **Guided setup.** A step-by-step wizard walks you through the server's name, address, certificate, and
+  connection settings, with a built-in connection test.
+- **Your install stays untouched.** LatchKey runs a separate copy of the client and uses its own config
+  file, so your `Config.wtf` and the original app are never modified.
+- **Every change is reversible.** Deleting a server removes its hosts entry and certificate trust, and
+  the client copy and config file are easy to delete by hand.
+- **No system hacks.** No disabling SIP, Gatekeeper, or AMFI, no System keychain changes, and no
+  background agents.
+- **Port checks.** See at a glance whether the server's login and world ports are reachable.
+
+## Requirements
+
+- A Mac running **macOS 27.2** or later
+- The **WoW Forever** client installed (by default in `/Applications/World of Warcraft`)
+- A private server running ForeverCore or a compatible TrinityCore build, plus its address and, usually,
+  its CA certificate (`ca.pem` or `ca.crt`) from your server admin
+- **Xcode** to build LatchKey from source
+
+## Getting started
+
+### 1. Build
+
+Open `LatchKey.xcodeproj` in Xcode and run the **LatchKey** scheme, or build from the terminal:
+
+```sh
+xcodebuild -scheme LatchKey -configuration Release build
+```
+
+No Apple Developer account is needed. The project signs to run locally by default. To use your own team,
+set it under **Signing & Capabilities**.
+
+### 2. Add a server
+
+1. Open LatchKey. If your game is not in `/Applications/World of Warcraft`, choose its folder in
+   **Settings**.
+2. Click **Add Server** and follow the wizard:
+   - **Name:** any label you like.
+   - **Address:** the server's IP address or hostname. Use **Test Connection** to check it's online.
+   - **Certificate:** the CA file your admin gave you. Skip this step if you didn't get one.
+   - **Connection settings:** the defaults (portal `trinity.actual.battle.net`, the stock TrinityCore
+     public key, region group 8) work for most servers. Only change them if your admin tells you to.
+
+### 3. Play
+
+Select the server and click **Play**. The first launch:
+
+- prepares LatchKey's copy of the client,
+- asks for your administrator password once, to add the hosts entry, and
+- shows macOS's own dialog to trust the server's certificate.
+
+Later launches skip all of this. When the server's key is in place, LatchKey shows
+**Key in place — ready to connect**.
+
+## What LatchKey changes on your Mac
+
+| Change | Why | How to undo |
+|--------|-----|-------------|
+| One `# LatchKey` block in `/etc/hosts` mapping the portal hostname to your server | The client always connects to `trinity.actual.battle.net`, so that name must point to your server | Removed when you delete the server |
+| The server's root CA trusted in your **login** keychain | The client needs to trust the server's TLS certificate | Removed when you delete the server |
+| A re-signed copy of the client, `LatchKey Client.app`, inside the `_forever_` folder | Lets LatchKey apply the server's key at launch, which the original app doesn't allow | Delete `LatchKey Client.app` |
+| A `LatchKey.wtf` config file next to your `Config.wtf` | Points the client at the server without editing your own settings | Delete `_forever_/WTF/LatchKey.wtf` |
+
+The server's CA should be limited (name-constrained) to `actual.battle.net`, so it can't vouch for any
+other website. LatchKey checks this when you add a certificate and asks you to confirm before trusting
+one that isn't.
+
+Your server list and certificates are stored in `~/Library/Application Support/LatchKey/`.
 
 ## How it works
 
-To join a ForeverCore server, the client needs six things. LatchKey handles each:
+To join a ForeverCore server, the client needs six things:
 
-| # | Requirement | LatchKey's approach |
-|---|-------------|---------------------|
-| 1 | Connect to the cvar `portal`, which TLS forces to be `trinity.actual.battle.net` | Writes a separate `LatchKey.wtf` and launches with `-config`, so your own `Config.wtf` is never modified |
-| 2 | That hostname must resolve to the server | A marked `# LatchKey` block in `/etc/hosts` (one admin prompt), removed on cleanup |
-| 3 | The client must trust the server's CA | Trusts the root CA in your **login** keychain via the native trust dialog. Warns and asks for confirmation if the CA is not limited to the portal's domain |
-| 4 | The client must accept the server's Ed25519 key | Replaces the key of the chosen region group in the client's in-memory key store |
-| 5 | The server must accept the client build | Shown in the UI; configured server-side (`auth.build_info` + `Realm.AlsoAcceptBuilds`) |
-| 6 | Ports open (1119 bnet, 8081 login, 8085 world) | Reachability check in the UI |
+| # | The client needs… | LatchKey's approach |
+|---|-------------------|---------------------|
+| 1 | To connect to the `portal` cvar, which TLS forces to be `trinity.actual.battle.net` | Writes `LatchKey.wtf` and launches with `-config LatchKey.wtf` |
+| 2 | That hostname to resolve to the server | A marked block in `/etc/hosts` (one admin prompt) |
+| 3 | To trust the server's CA | Trusts the root CA in the login keychain through the native trust dialog |
+| 4 | To accept the server's Ed25519 key | Replaces the key for the chosen region group in the client's in-memory key store |
+| 5 | The server to accept its build | Shown in the UI; configured on the server (`auth.build_info` + `Realm.AlsoAcceptBuilds`) |
+| 6 | Open ports (1119 bnet, 8081 login, 8085 world) | Reachability check in the UI |
 
-### The key patch (the core mechanism)
+### The key patch
 
-Blizzard's client uses the hardened runtime, so nothing can inject into it. LatchKey instead prepares a
-copy it *can* inject into, with a recipe that was arrived at empirically on current macOS:
+Blizzard's app uses the hardened runtime, so no library can be loaded into it. LatchKey prepares a copy
+that can load one:
 
-1. Copy `World of Warcraft.app` → `LatchKey Client.app` inside the `_forever_` folder.
-2. `xattr -cr` the copy — the inherited `com.apple.provenance` attribute otherwise blocks
+1. Copy `World of Warcraft.app` to `LatchKey Client.app` in the `_forever_` folder.
+2. Run `xattr -cr` on the copy. The inherited `com.apple.provenance` attribute otherwise blocks
    `DYLD_INSERT_LIBRARIES`.
-3. `codesign --force --deep --sign -` (ad-hoc) — `--deep` re-signs the nested voice-proxy helper and
-   seals the `icudt78l.dat` data file.
-4. Launch the inner executable **directly** (not via `open`/LaunchServices, which strips `DYLD_*`) with
-   `libLatchKeyInjector.dylib` inserted.
+3. Re-sign it ad-hoc with `codesign --force --deep --sign -`. `--deep` also re-signs the nested
+   voice-proxy helper and seals the `icudt78l.dat` data file.
+4. Launch the inner executable **directly**, with `libLatchKeyInjector.dylib` inserted. Launching through
+   `open` or LaunchServices would strip the `DYLD_*` variables.
 
-The injected library (`Injector/latchkey_patch.c`) scans the client's own private heap for the 12-entry
-key store, overwrites the target region group's key with the server's public key, verifies it, and
-re-applies it if the client restores it. Nothing on disk is modified and no code is changed. This is the
-same approach the Windows and Linux Forever launchers use.
+The injected library ([`Injector/latchkey_patch.c`](Injector/latchkey_patch.c)) searches the client's
+own heap for its 12-entry key store, replaces the chosen region group's key with the server's public key,
+verifies the change, and re-applies it if the client restores the original. Nothing on disk and no code
+is modified. The Windows and Linux Forever launchers use the same approach.
 
-## Building
+## Development
 
-Requires Xcode (macOS 15+ SDK) and a Mac. Open `LatchKey.xcodeproj` and build the **LatchKey** scheme, or:
+### Project layout
+
+| Path | Contents |
+|------|----------|
+| `Injector/` | The injected key-patch library (its own build target) and its C tests |
+| `LatchKey/Models`, `LatchKey/Stores` | `Server`, `ServerStore`, and app state |
+| `LatchKey/Services` | Client preparation, launch, config, hosts, keychain, ports, certificates |
+| `LatchKey/Views` | SwiftUI server list, detail, editor, wizard, and settings |
+| `LatchKeyTests/` | Unit tests for the app logic and the injector |
+| `LatchKeyUITests/` | UI tests |
+
+### Running tests
+
+Run the tests in Xcode with **Product › Test** (⌘U), or:
 
 ```sh
-xcodebuild -scheme LatchKey -configuration Debug build
+xcodebuild -scheme LatchKey test
 ```
 
-The project signs ad-hoc ("Sign to Run Locally") by default, so no Apple Developer team is required. To
-sign with your own team, set it in **Signing & Capabilities**.
+The injector's C tests also run on their own:
 
-## Using it
+```sh
+xcrun clang -o /tmp/latchkey_patch_tests Injector/tests/latchkey_patch_tests.c && /tmp/latchkey_patch_tests
+```
 
-1. Launch LatchKey.
-2. **Add Server**: name, address, portal (default `trinity.actual.battle.net`), public key (default is the
-   stock TrinityCore key), region group (default 8), and the server's CA certificate.
-3. Select the server and **Check Ports**.
-4. **Play**. On first use this prepares the client copy, prompts once for the hosts entry, and shows the
-   native dialog to trust the CA. Subsequent launches are silent. Watch the patch log for `READY`.
+## FAQ
 
-Deleting a server removes its hosts entry and untrusts its CA.
+**Are the keys in the source code secret?**
+No. The hardcoded Ed25519 values are **public** keys published in the open-source TrinityCore and
+ForeverCore projects. LatchKey needs them to find the key store.
 
-## What it changes on your Mac (all reversible)
+**Does LatchKey modify the game or bypass any payment?**
+No. It doesn't change Blizzard's client on disk or get around any paid service. It's an interoperability
+tool for connecting a client you have to a private server.
 
-- A single `/etc/hosts` line mapping the portal hostname to your server.
-- The server's root CA trusted in your **login** keychain. The CA should be
-  name-constrained to `actual.battle.net`, so it cannot vouch for any other domain; LatchKey checks this
-  when you add the certificate and asks you to confirm before accepting one that is not.
-- A separate ad-hoc re-signed client copy in `_forever_`. Your retail install is untouched.
+## Security
 
-It does **not** disable SIP, Gatekeeper, or AMFI, touch the System keychain, or install any background
-agent. Server list and certificates live in `~/Library/Application Support/LatchKey/`.
+LatchKey asks for administrator access and changes certificate trust, so please report security problems
+privately. See [SECURITY.md](SECURITY.md).
 
-## Project layout
+## Acknowledgments
 
-- `Injector/latchkey_patch.c` — the injected key-patch library (its own build target).
-- `LatchKey/Models`, `Stores` — `Server`, `ServerStore`, app state.
-- `LatchKey/Services` — client prep, launch, config, hosts, keychain, ports, certificates.
-- `LatchKey/Views` — SwiftUI server list, detail, editor, settings.
-- `LatchKeyTests` — unit tests for the pure logic (validation, config parsing, hosts, persistence).
-- `PLAN.md` — design notes and the verified findings behind the approach.
-
-## Notes
-
-The hardcoded Ed25519 values are **public** keys published in the open-source TrinityCore/ForeverCore
-projects and are required by the key-store scan; they are not secrets.
-
-This is an interoperability tool for connecting an authorized client to your own private server. It does
-not modify Blizzard's client on disk or circumvent any paid service.
-
-Approach informed by the Windows/Linux Forever launchers and
+The approach was informed by the Windows and Linux Forever launchers and
 [`buildthehomelab/wow-project-everlake`](https://github.com/buildthehomelab/wow-project-everlake).
+
+## License
+
+LatchKey is released under the [MIT License](LICENSE).
