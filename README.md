@@ -82,7 +82,6 @@ agent. Server list and certificates live in `~/Library/Application Support/Latch
 - `LatchKey/Services` — client prep, launch, config, hosts, keychain, ports, certificates.
 - `LatchKey/Views` — SwiftUI server list, detail, editor, settings.
 - `LatchKeyTests` — unit tests for the pure logic (validation, config parsing, hosts, persistence).
-- `PLAN.md` — design notes and the verified findings behind the approach.
 
 ## Notes
 
@@ -94,3 +93,7 @@ not modify Blizzard's client on disk or circumvent any paid service.
 
 Approach informed by the Windows/Linux Forever launchers and
 [`buildthehomelab/wow-project-everlake`](https://github.com/buildthehomelab/wow-project-everlake).
+
+## License
+
+LatchKey is released under the [MIT License](LICENSE).
