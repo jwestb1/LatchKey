@@ -14,22 +14,25 @@ nonisolated enum HostsFile {
     static let beginMarker = "# LatchKey start"
     static let endMarker = "# LatchKey end"
 
-    /// The managed block that maps a portal hostname to a server address.
-    static func block(address: String, portal: String) -> String {
+    /// The managed block that maps a portal hostname to a server's IP address.
+    ///
+    /// When the user entered a hostname, it is kept as a trailing comment. macOS ignores it, but it lets
+    /// LatchKey recognise which server the entry belongs to without looking the name up again.
+    static func block(ipAddress: String, portal: String, hostname: String? = nil) -> String {
         """
         \(beginMarker)
-        \(address)\t\(portal)
+        \(ipAddress)\t\(portal)\(hostname.map { "\t# \($0)" } ?? "")
         \(endMarker)
         """
     }
 
-    /// Returns `hosts` with LatchKey's block replaced (or added) to point `portal` at `address`.
+    /// Returns `hosts` with LatchKey's block replaced (or added) to point `portal` at `ipAddress`.
     ///
     /// Any previous LatchKey block is removed first, so switching servers never leaves a stale entry.
-    static func applying(address: String, portal: String, to hosts: String) -> String {
+    static func applying(ipAddress: String, portal: String, hostname: String? = nil, to hosts: String) -> String {
         let cleaned = removingBlock(from: hosts)
         let base = cleaned.isEmpty || cleaned.hasSuffix("\n") ? cleaned : cleaned + "\n"
-        return base + block(address: address, portal: portal) + "\n"
+        return base + block(ipAddress: ipAddress, portal: portal, hostname: hostname) + "\n"
     }
 
     /// Returns `hosts` with LatchKey's block removed and nothing else changed.
@@ -40,12 +43,42 @@ nonisolated enum HostsFile {
         return result.isEmpty ? "" : result.joined(separator: "\n") + "\n"
     }
 
-    /// Whether the file already maps exactly `portal` to `address` inside the LatchKey block, so no
-    /// administrator prompt is needed before launching.
+    /// Whether the LatchKey block has a working entry that points `portal` at the server with this address,
+    /// which may be an IP address or the hostname the entry was made from.
+    ///
+    /// An entry that starts with a hostname (written by LatchKey 1.0.0) does not count, because macOS
+    /// ignores it.
     static func alreadyMaps(address: String, portal: String, in hosts: String) -> Bool {
-        partition(hosts).inside.contains { line in
-            let fields = line.split(whereSeparator: \.isWhitespace).map(String.init)
-            return fields.count >= 2 && fields[0] == address && fields[1] == portal
+        entries(in: hosts).contains {
+            $0.portal == portal && Server.isIPAddress($0.target) && ($0.target == address || $0.hostname == address)
+        }
+    }
+
+    /// Whether the LatchKey block was written for this server, even if the entry does not work. Used to
+    /// decide whether deleting the server should clean it up.
+    static func hasEntry(address: String, portal: String, in hosts: String) -> Bool {
+        entries(in: hosts).contains { $0.portal == portal && ($0.target == address || $0.hostname == address) }
+    }
+
+    /// The IP address the LatchKey block currently maps `portal` to, if any.
+    static func mappedIPAddress(portal: String, in hosts: String) -> String? {
+        entries(in: hosts).first { $0.portal == portal && Server.isIPAddress($0.target) }?.target
+    }
+
+    /// One line of the LatchKey block: what it points at, the portal, and the hostname in its comment.
+    private struct Entry {
+        let target: String
+        let portal: String
+        let hostname: String?
+    }
+
+    private static func entries(in hosts: String) -> [Entry] {
+        partition(hosts).inside.compactMap { line in
+            let parts = line.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
+            let fields = parts[0].split(whereSeparator: \.isWhitespace).map(String.init)
+            guard fields.count >= 2 else { return nil }
+            let comment = parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespacesAndNewlines) : ""
+            return Entry(target: fields[0], portal: fields[1], hostname: comment.isEmpty ? nil : comment)
         }
     }
 

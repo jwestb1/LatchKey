@@ -36,7 +36,7 @@ struct PrivilegedTasksTests {
 
     @Test("The script writes the hosts contents byte for byte")
     func writesExactContents() throws {
-        let hosts = HostsFile.applying(address: "10.0.0.5", portal: Server.defaultPortal, to: "127.0.0.1\tlocalhost\n")
+        let hosts = HostsFile.applying(ipAddress: "10.0.0.5", portal: Server.defaultPortal, to: "127.0.0.1\tlocalhost\n")
         #expect(try runHostsScript(writing: hosts) == hosts)
     }
 
@@ -59,10 +59,19 @@ struct PrivilegedTasksTests {
     @Test("Invalid addresses are refused before any root script runs")
     func refusesInvalidEntry() async {
         await #expect(throws: PrivilegedTasks.TaskError.self) {
-            try await PrivilegedTasks.applyHostsEntry(address: "1.2.3.4\ntouch /tmp/x", portal: Server.defaultPortal)
+            try await PrivilegedTasks.applyHostsEntry(ipAddress: "1.2.3.4\ntouch /tmp/x", portal: Server.defaultPortal)
         }
         await #expect(throws: PrivilegedTasks.TaskError.self) {
-            try await PrivilegedTasks.applyHostsEntry(address: "1.2.3.4", portal: "evil\"portal.net")
+            try await PrivilegedTasks.applyHostsEntry(ipAddress: "1.2.3.4", portal: "evil\"portal.net")
+        }
+        // macOS ignores hosts lines that start with a hostname, so only an IP address may be written.
+        await #expect(throws: PrivilegedTasks.TaskError.self) {
+            try await PrivilegedTasks.applyHostsEntry(ipAddress: "realm.example.com", portal: Server.defaultPortal)
+        }
+        await #expect(throws: PrivilegedTasks.TaskError.self) {
+            try await PrivilegedTasks.applyHostsEntry(
+                ipAddress: "1.2.3.4", portal: Server.defaultPortal, hostname: "x\ntouch /tmp/x"
+            )
         }
     }
 

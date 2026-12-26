@@ -67,6 +67,7 @@ set it under **Signing & Capabilities**.
 2. Click **Add Server** and follow the wizard:
    - **Name:** any label you like.
    - **Address:** the server's IP address or hostname. Use **Test Connection** to check it's online.
+     LatchKey looks a hostname up each time you play, and asks for your password again if its IP changed.
    - **Certificate:** the CA file your admin gave you. Skip this step if you didn't get one.
    - **Connection settings:** the defaults (portal `trinity.actual.battle.net`, the stock TrinityCore
      public key, region group 8) work for most servers. Only change them if your admin tells you to.

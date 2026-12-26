@@ -19,7 +19,7 @@ struct ServerDeletionTests {
     }
 
     private func hosts(mapping server: Server) -> String {
-        HostsFile.applying(address: server.address, portal: server.portal, to: "127.0.0.1\tlocalhost\n")
+        HostsFile.applying(ipAddress: server.address, portal: server.portal, to: "127.0.0.1\tlocalhost\n")
     }
 
     @Test("Deleting the server the hosts entry points at removes the entry")

@@ -23,7 +23,7 @@ nonisolated enum PrivilegedTasks {
             case .scriptFailed(let message):
                 message
             case .invalidHostsEntry:
-                "The server address or portal is not a valid IP address or hostname, so the hosts file was not changed."
+                "The server's IP address or portal is not valid, so the hosts file was not changed."
             }
         }
     }
@@ -42,14 +42,20 @@ nonisolated enum PrivilegedTasks {
     // MARK: - Hosts (needs administrator rights)
 
     /// Points `/etc/hosts` at a server. Shows one password prompt.
-    static func applyHostsEntry(address: String, portal: String) async throws {
+    ///
+    /// `ipAddress` must be numeric, because macOS ignores hosts lines that start with a hostname. Use
+    /// `HostResolver` first and pass the name the user entered as `hostname`.
+    static func applyHostsEntry(ipAddress: String, portal: String, hostname: String? = nil) async throws {
         // Checked again here, right before running as root, so a hand-edited servers.json cannot smuggle
         // shell syntax into the script even if it bypassed the editor's validation.
-        guard Server.isIPAddress(address) || Server.isHostname(address),
+        guard Server.isIPAddress(ipAddress),
+              hostname.map(Server.isHostname) ?? true,
               portal.contains("."), Server.isHostname(portal)
         else { throw TaskError.invalidHostsEntry }
         try await inBackground {
-            let newHosts = HostsFile.applying(address: address, portal: portal, to: readHostsFile())
+            let newHosts = HostsFile.applying(
+                ipAddress: ipAddress, portal: portal, hostname: hostname, to: readHostsFile()
+            )
             try runPrivileged(try writeHostsCommand(newHosts))
         }
     }
