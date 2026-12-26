@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # The app itself targets macOS 27.2 and needs Xcode 27, which GitHub's hosted runners don't offer yet
+  # (macos-latest has Xcode 26). Until a macos-27 image exists, CI runs the injector's C tests, which
+  # only need clang. To build and test the whole app here later, add a job on `runs-on: macos-27` with:
+  #   xcodebuild test -scheme LatchKey -destination 'platform=macOS' -skip-testing:LatchKeyUITests CODE_SIGN_IDENTITY=-
+  injector-tests:
+    name: Injector tests
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and run the key-patch tests
+        run: |
+          xcrun clang -Wall -Werror -o "$RUNNER_TEMP/latchkey_patch_tests" Injector/tests/latchkey_patch_tests.c
+          "$RUNNER_TEMP/latchkey_patch_tests"
