@@ -28,7 +28,8 @@ nonisolated struct Server: Identifiable, Codable, Hashable {
     var id: UUID = UUID()
     var name: String = ""
 
-    /// IP address or hostname the portal is mapped to in `/etc/hosts`.
+    /// IP address or hostname of the server. A hostname is looked up when the user plays, because the
+    /// portal can only be mapped to an IP address in `/etc/hosts`.
     var address: String = ""
 
     /// Hostname the client connects to. Must match the server certificate.

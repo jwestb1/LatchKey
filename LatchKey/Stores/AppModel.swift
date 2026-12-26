@@ -137,7 +137,7 @@ final class AppModel {
     /// Whether deleting `server` should clear LatchKey's hosts block: only when the block maps this
     /// server and no remaining server relies on the very same mapping.
     static func shouldRemoveHostsEntry(deleting server: Server, remaining: [Server], hosts: String) -> Bool {
-        guard HostsFile.alreadyMaps(address: server.address, portal: server.portal, in: hosts) else { return false }
+        guard HostsFile.hasEntry(address: server.address, portal: server.portal, in: hosts) else { return false }
         return !remaining.contains { $0.address == server.address && $0.portal == server.portal }
     }
 

@@ -294,10 +294,22 @@ struct ServerDetailView: View {
                     try await ClientPatcher.prepareClient(install: install)
                 }
 
+                // The hosts file needs an IP address, so a hostname is looked up on every launch. That way
+                // a server whose IP changed gets its entry refreshed.
+                launchStatus = "Finding server…"
+                let currentIP = HostsFile.mappedIPAddress(
+                    portal: server.portal, in: PrivilegedTasks.readHostsFile()
+                )
+                let ipAddress = try await HostResolver.ipAddress(for: server.address, keeping: currentIP)
+
                 // Administrator prompt, only when the hosts entry is not already correct.
-                if !hostsConfigured {
+                if !hostsConfigured || currentIP != ipAddress {
                     launchStatus = "Updating hosts…"
-                    try await PrivilegedTasks.applyHostsEntry(address: server.address, portal: server.portal)
+                    try await PrivilegedTasks.applyHostsEntry(
+                        ipAddress: ipAddress,
+                        portal: server.portal,
+                        hostname: ipAddress == server.address ? nil : server.address
+                    )
                 }
 
                 // Trust the CA as a root (login keychain, native dialog). Skipped when it already is; an
